@@ -88,6 +88,7 @@ function CreateRoomScreen({ game }: { game: GameClient }) {
   const [jokers, setJokers] = useState<boolean>(DEFAULT_SETTINGS.jokerCardsEnabled);
   const [seconds, setSeconds] = useState<number>(DEFAULT_SETTINGS.roundTimeSeconds);
   const [avatar, setAvatar] = useState(AVATARS[0]);
+  const [teamMode, setTeamMode] = useState<'random' | 'manual'>('random');
 
   return (
     <Card>
@@ -141,6 +142,25 @@ function CreateRoomScreen({ game }: { game: GameClient }) {
           ))}
         </View>
       </View>
+      <View style={s.toggleRow}>
+        <Text style={s.toggleLabel}>👥 Takımlar</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {(
+            [
+              ['random', '🎲 Rastgele'],
+              ['manual', '✋ Kendimiz'],
+            ] as const
+          ).map(([mode, label]) => (
+            <TouchableOpacity
+              key={mode}
+              style={[s.timeChip, teamMode === mode && s.timeChipActive]}
+              onPress={() => setTeamMode(mode)}
+            >
+              <Text style={[s.timeChipText, teamMode === mode && { color: '#fff' }]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
       <View style={{ height: 12 }} />
       <BigButton
         label="ODA KUR 🏠"
@@ -148,7 +168,7 @@ function CreateRoomScreen({ game }: { game: GameClient }) {
         onPress={() =>
           game.actions.createRoom(
             name,
-            { spyRoleEnabled: spy, jokerCardsEnabled: jokers, roundTimeSeconds: seconds },
+            { spyRoleEnabled: spy, jokerCardsEnabled: jokers, roundTimeSeconds: seconds, teamAssignment: teamMode },
             avatar,
           )
         }
@@ -171,23 +191,39 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
       </View>
       <Card>
         <Text style={s.h2}>Oyuncular ({room.players.length})</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {room.players.map((p) => (
-            <View
-              key={p.id}
-              style={[
-                s.playerChip,
-                { borderColor: p.teamId === 'team_red' ? '#ff8fa3' : '#90caf9' },
-                !p.connected && { opacity: 0.4 },
-              ]}
-            >
-              <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
-              <Text style={{ fontWeight: '800', color: COLORS.ink }}>
-                {p.displayName}
-                {p.isHost ? ' ★' : ''}
-              </Text>
-            </View>
-          ))}
+        <Text style={[s.muted, { marginBottom: 10 }]}>
+          {room.settings.teamAssignment === 'manual'
+            ? '✋ Takımlar elle seçiliyor — istediğin takıma geç!'
+            : '🎲 Takımlar rastgele dağıtıldı.'}
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {room.teams.map((team) => {
+            const members = room.players.filter((p) => p.teamId === team.id);
+            const canJoin = room.settings.teamAssignment === 'manual' && me != null && me.teamId !== team.id;
+            const isRed = team.id === 'team_red';
+            return (
+              <View key={team.id} style={[s.teamBox, { borderColor: isRed ? '#ff8fa3' : '#90caf9', backgroundColor: isRed ? '#fdeaea' : '#e7f4fb' }]}>
+                <View style={s.teamBoxHead}>
+                  <Text style={{ fontWeight: '900', fontSize: 13, color: COLORS.ink }}>{team.name}</Text>
+                  {canJoin && (
+                    <TouchableOpacity style={s.switchTeamBtn} onPress={() => game.actions.switchTeam(team.id)}>
+                      <Text style={{ color: '#fff', fontWeight: '800', fontSize: 11 }}>Geç ⇄</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                {members.length === 0 && <Text style={s.muted}>Henüz kimse yok</Text>}
+                {members.map((p) => (
+                  <View key={p.id} style={[s.playerChip, { borderColor: 'transparent' }, !p.connected && { opacity: 0.4 }]}>
+                    <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
+                    <Text style={{ fontWeight: '800', color: COLORS.ink }}>
+                      {p.displayName}
+                      {p.isHost ? ' ★' : ''}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            );
+          })}
         </View>
       </Card>
       {me?.isHost && (
@@ -224,6 +260,27 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
                 >
                   <Text style={[s.timeChipText, room.settings.roundTimeSeconds === v && { color: '#fff' }]}>
                     {v}s
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+          <View style={s.toggleRow}>
+            <Text style={s.toggleLabel}>👥 Takımlar</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {(
+                [
+                  ['random', '🎲 Rastgele'],
+                  ['manual', '✋ Kendimiz'],
+                ] as const
+              ).map(([mode, label]) => (
+                <TouchableOpacity
+                  key={mode}
+                  style={[s.timeChip, room.settings.teamAssignment === mode && s.timeChipActive]}
+                  onPress={() => game.actions.updateSettings({ teamAssignment: mode })}
+                >
+                  <Text style={[s.timeChipText, room.settings.teamAssignment === mode && { color: '#fff' }]}>
+                    {label}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -577,6 +634,26 @@ const s = StyleSheet.create({
     borderColor: 'transparent',
   },
   avatarSelected: { borderColor: COLORS.cool, backgroundColor: '#fff' },
+  teamBox: {
+    flex: 1,
+    borderRadius: 14,
+    borderWidth: 2,
+    padding: 10,
+    gap: 8,
+    alignItems: 'flex-start',
+  },
+  teamBoxHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    alignSelf: 'stretch',
+  },
+  switchTeamBtn: {
+    backgroundColor: COLORS.ink,
+    borderRadius: 999,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+  },
   skipBtn: {
     alignSelf: 'center',
     borderRadius: 999,

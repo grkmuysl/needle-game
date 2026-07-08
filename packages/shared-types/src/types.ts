@@ -7,12 +7,16 @@ export type RoomStatus =
   | 'reveal_phase'
   | 'game_over';
 
+/** How players end up on teams: server-assigned at join, or free choice in the lobby. */
+export type TeamAssignmentMode = 'random' | 'manual';
+
 export interface RoomSettings {
   spyRoleEnabled: boolean; // toggle in room settings before game starts
   jokerCardsEnabled: boolean; // toggle in room settings before game starts
   roundTimeSeconds: number; // default 60
   targetRangeMin: number; // default 10
   targetRangeMax: number; // default 90
+  teamAssignment: TeamAssignmentMode; // default 'random'
 }
 
 export interface Player {

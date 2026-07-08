@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS = {
   roundTimeSeconds: 60,
   targetRangeMin: 10,
   targetRangeMax: 90,
+  teamAssignment: 'random',
 } as const;
 
 export function ringForDistance(distance: number): RingLabel {

@@ -28,6 +28,7 @@ export interface GameClient {
     joinRoom: (roomCode: string, name: string, avatar?: string) => void;
     updateSettings: (settings: Partial<RoomSettings>) => void;
     skipRound: () => void;
+    switchTeam: (teamId: string) => void;
     startGame: () => void;
     submitClue: (clueText: string) => void;
     moveNeedle: (pos: number) => void;
@@ -114,6 +115,7 @@ export function useGame(): GameClient {
       updateSettings: (settings: Partial<RoomSettings>) =>
         socketRef.current?.emit(EVENTS.UPDATE_SETTINGS, { roomCode, settings }),
       skipRound: () => socketRef.current?.emit(EVENTS.SKIP_ROUND, { roomCode }),
+      switchTeam: (teamId: string) => socketRef.current?.emit(EVENTS.SWITCH_TEAM, { roomCode, teamId }),
       startGame: () => socketRef.current?.emit(EVENTS.START_GAME, { roomCode }),
       submitClue: (clueText: string) => socketRef.current?.emit(EVENTS.SUBMIT_CLUE, { roomCode, clueText }),
       moveNeedle: (pos: number) => {

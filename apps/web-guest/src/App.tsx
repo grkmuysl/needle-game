@@ -67,6 +67,7 @@ function JoinScreen({ game }: { game: GameClient }) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState(AVATARS[0]);
+  const [teamMode, setTeamMode] = useState<'random' | 'manual'>('random');
 
   return (
     <div className="card">
@@ -125,13 +126,24 @@ function JoinScreen({ game }: { game: GameClient }) {
         </>
       ) : (
         <>
+          <div className="field">
+            <label>Takımlar</label>
+            <div className="time-chips">
+              <button className={teamMode === 'random' ? 'active' : ''} onClick={() => setTeamMode('random')}>
+                🎲 Rastgele
+              </button>
+              <button className={teamMode === 'manual' ? 'active' : ''} onClick={() => setTeamMode('manual')}>
+                ✋ Kendimiz Seçeriz
+              </button>
+            </div>
+          </div>
           <p className="muted" style={{ marginBottom: 12 }}>
             Normalde oda mobil (host) uygulamadan kurulur — bu sekme tarayıcıdan hızlı deneme içindir.
           </p>
           <button
             className="btn cool"
             disabled={!name.trim()}
-            onClick={() => game.actions.createRoom(name, undefined, avatar)}
+            onClick={() => game.actions.createRoom(name, { teamAssignment: teamMode }, avatar)}
           >
             ODA KUR 🏠
           </button>
@@ -155,14 +167,34 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
       </div>
       <div className="card">
         <h2>Oyuncular ({room.players.length})</h2>
-        <div className="player-list">
-          {room.players.map((p) => (
-            <div key={p.id} className={`player-chip ${p.teamId ?? ''}${p.connected ? '' : ' disconnected'}`}>
-              <span className="avatar">{p.avatar}</span>
-              {p.displayName}
-              {p.isHost && <span className="host-star">★</span>}
-            </div>
-          ))}
+        <p className="muted" style={{ marginBottom: 10 }}>
+          {room.settings.teamAssignment === 'manual'
+            ? '✋ Takımlar elle seçiliyor — istediğin takıma geç!'
+            : '🎲 Takımlar rastgele dağıtıldı.'}
+        </p>
+        <div className="teams-lobby">
+          {room.teams.map((team) => {
+            const members = room.players.filter((p) => p.teamId === team.id);
+            const canJoin = room.settings.teamAssignment === 'manual' && me != null && me.teamId !== team.id;
+            return (
+              <div key={team.id} className={`team-box ${team.id}`}>
+                <div className="team-box-head">
+                  <span>{team.name}</span>
+                  {canJoin && (
+                    <button onClick={() => game.actions.switchTeam(team.id)}>Geç ⇄</button>
+                  )}
+                </div>
+                {members.length === 0 && <div className="team-empty">Henüz kimse yok</div>}
+                {members.map((p) => (
+                  <div key={p.id} className={`player-chip ${p.teamId ?? ''}${p.connected ? '' : ' disconnected'}`}>
+                    <span className="avatar">{p.avatar}</span>
+                    {p.displayName}
+                    {p.isHost && <span className="host-star">★</span>}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
         </div>
       </div>
       <div className="card">
@@ -219,6 +251,32 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
             </div>
           ) : (
             <strong>{room.settings.roundTimeSeconds} sn</strong>
+          )}
+        </div>
+        <div className="toggle-row">
+          <div>
+            <div className="label">👥 Takımlar</div>
+            <div className="sub">Rastgeleye geçersen takımlar yeniden karılır</div>
+          </div>
+          {me?.isHost ? (
+            <div className="time-chips">
+              {(
+                [
+                  ['random', '🎲 Rastgele'],
+                  ['manual', '✋ Kendimiz'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  className={room.settings.teamAssignment === mode ? 'active' : ''}
+                  onClick={() => game.actions.updateSettings({ teamAssignment: mode })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <strong>{room.settings.teamAssignment === 'manual' ? 'ELLE' : 'RASTGELE'}</strong>
           )}
         </div>
       </div>

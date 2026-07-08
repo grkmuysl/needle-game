@@ -85,6 +85,9 @@ npm run android        # veya: npm run ios (macOS)
 - Ardışık isabetler (Bullseye/İç Halka) seri bonusu üretir; tam ıskalamak seriyi sıfırlar.
 - Herkes bir kez Akıl Okuyucu olunca oyun biter.
 - Oyuncular katılırken emoji avatar seçer; host ayarları lobide de değiştirebilir.
+- Takım dağılımı host'un seçimine bağlı: **Rastgele** (dengeli otomatik dağıtım) veya
+  **Kendimiz Seçeriz** (lobide herkes istediği takıma geçebilir; elle moddan
+  rastgeleye dönülürse takımlar yeniden karılır, boş takımla oyun başlamaz).
 - Host takılan bir turu atlayabilir ("Turu Atla"); ipucu 90 sn içinde gelmezse tur
   otomatik atlanır — puan verilmez.
 

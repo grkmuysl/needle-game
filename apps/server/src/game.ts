@@ -24,6 +24,7 @@ import {
   type SendChatMessagePayload,
   type SkipRoundPayload,
   type SubmitCluePayload,
+  type SwitchTeamPayload,
   type UpdateSettingsPayload,
   type SubmitOpposingGuessPayload,
   type UseJokerCardPayload,
@@ -94,6 +95,7 @@ export class GameServer {
     socket.on(EVENTS.PLAY_AGAIN, () => this.guard(socket, () => this.playAgain(socket)));
     socket.on(EVENTS.UPDATE_SETTINGS, (p: UpdateSettingsPayload) => this.guard(socket, () => this.updateSettings(socket, p)));
     socket.on(EVENTS.SKIP_ROUND, (_p: SkipRoundPayload) => this.guard(socket, () => this.skipRound(socket)));
+    socket.on(EVENTS.SWITCH_TEAM, (p: SwitchTeamPayload) => this.guard(socket, () => this.switchTeam(socket, p)));
     socket.on('disconnect', () => this.onDisconnect(socket));
   }
 
@@ -160,6 +162,7 @@ export class GameServer {
       roundTimeSeconds: Math.min(300, Math.max(20, Number(s?.roundTimeSeconds ?? base.roundTimeSeconds) || base.roundTimeSeconds)),
       targetRangeMin: Math.min(45, Math.max(0, Number(s?.targetRangeMin ?? base.targetRangeMin))),
       targetRangeMax: Math.max(55, Math.min(100, Number(s?.targetRangeMax ?? base.targetRangeMax))),
+      teamAssignment: s?.teamAssignment === 'manual' || s?.teamAssignment === 'random' ? s.teamAssignment : base.teamAssignment,
     };
   }
 
@@ -230,12 +233,14 @@ export class GameServer {
     if (room.state.players.some((p) => p.displayName.toLowerCase() === name.toLowerCase()))
       return this.error(socket, 'name_taken', 'Bu isim odada zaten var.');
 
-    // auto-balance onto the smaller team
+    // random-but-balanced: pick randomly among the teams with the fewest players
     const counts = room.state.teams.map((t) => ({
       id: t.id,
       n: room.state.players.filter((p) => p.teamId === t.id).length,
     }));
-    counts.sort((a, b) => a.n - b.n);
+    const fewest = Math.min(...counts.map((c) => c.n));
+    const candidates = counts.filter((c) => c.n === fewest);
+    const assignedTeamId = candidates[randomInt(candidates.length)].id;
 
     const usedAvatars = new Set(room.state.players.map((p) => p.avatar));
     const avatar =
@@ -247,7 +252,7 @@ export class GameServer {
       id: randomUUID(),
       displayName: name,
       isHost: false,
-      teamId: counts[0].id,
+      teamId: assignedTeamId,
       connected: true,
       avatar,
     };
@@ -275,6 +280,9 @@ export class GameServer {
     if (room.state.status !== 'lobby') return this.error(socket, 'bad_phase', 'Oyun zaten başladı.');
     if (room.state.players.length < GAME_LIMITS.minPlayers)
       return this.error(socket, 'not_enough_players', `En az ${GAME_LIMITS.minPlayers} oyuncu gerekli.`);
+    // manual team mode can produce an empty team — the round loop needs both sides
+    const emptyTeam = room.state.teams.find((t) => !room.state.players.some((p) => p.teamId === t.id));
+    if (emptyTeam) return this.error(socket, 'empty_team', `Her takımda en az bir oyuncu olmalı (${emptyTeam.name} boş).`);
 
     room.mindReaderOrder = shuffle(room.state.players.map((p) => p.id));
     room.state.totalRounds = room.state.players.length;
@@ -581,7 +589,35 @@ export class GameServer {
     if (!player?.isHost) return this.error(socket, 'not_host', 'Ayarları sadece oda sahibi değiştirebilir.');
     if (room.state.status !== 'lobby') return this.error(socket, 'bad_phase', 'Ayarlar sadece lobide değiştirilebilir.');
 
+    const before = room.state.settings.teamAssignment;
     room.state.settings = this.sanitizeSettings(payload?.settings, room.state.settings);
+    if (before === 'manual' && room.state.settings.teamAssignment === 'random') {
+      this.reshuffleTeams(room); // hand-picked teams are discarded when randomness takes over
+    }
+    this.broadcastState(room);
+  }
+
+  /** Deal players onto teams randomly and evenly (red/blue alternating over a shuffled order). */
+  private reshuffleTeams(room: ServerRoom): void {
+    const shuffled = shuffle(room.state.players);
+    shuffled.forEach((p, i) => {
+      p.teamId = room.state.teams[i % room.state.teams.length].id;
+    });
+  }
+
+  private switchTeam(socket: Socket, payload: SwitchTeamPayload): void {
+    const room = this.roomOf(socket);
+    if (!room) return this.error(socket, 'no_room', 'Bir odada değilsin.');
+    const player = this.playerOf(socket, room);
+    if (!player) return this.error(socket, 'no_room', 'Bir odada değilsin.');
+    if (room.state.status !== 'lobby') return this.error(socket, 'bad_phase', 'Takım sadece lobide değiştirilebilir.');
+    if (room.state.settings.teamAssignment !== 'manual')
+      return this.error(socket, 'teams_locked', 'Bu odada takımlar rastgele dağıtılıyor.');
+
+    const team = room.state.teams.find((t) => t.id === payload?.teamId);
+    if (!team) return this.error(socket, 'no_such_team', 'Böyle bir takım yok.');
+
+    player.teamId = team.id; // no-op switches still broadcast so callers can rely on a state sync
     this.broadcastState(room);
   }
 

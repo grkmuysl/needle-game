@@ -22,6 +22,7 @@ export const EVENTS = {
   PLAY_AGAIN: 'play_again', // host resets a finished game back to the lobby
   UPDATE_SETTINGS: 'update_settings', // host edits room settings while in the lobby
   SKIP_ROUND: 'skip_round', // host skips a stalled round (no score awarded)
+  SWITCH_TEAM: 'switch_team', // player picks a team in the lobby (manual team mode only)
 
   // Server → Client
   ROOM_CREATED: 'room_created',
@@ -92,6 +93,11 @@ export interface UpdateSettingsPayload {
 
 export interface SkipRoundPayload {
   roomCode: string;
+}
+
+export interface SwitchTeamPayload {
+  roomCode: string;
+  teamId: string;
 }
 
 // ---- Server → Client payloads ----

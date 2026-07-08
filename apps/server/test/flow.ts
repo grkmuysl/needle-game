@@ -60,6 +60,27 @@ function once<T>(socket: Socket, event: string, timeoutMs = 8000): Promise<T> {
   });
 }
 
+function waitForState(
+  socket: Socket,
+  pred: (rs: ClientRoomState) => boolean,
+  timeoutMs = 8000,
+): Promise<ClientRoomState> {
+  return new Promise((resolve, reject) => {
+    const handler = ({ roomState }: { roomState: ClientRoomState }) => {
+      if (pred(roomState)) {
+        clearTimeout(t);
+        socket.off(EVENTS.ROOM_STATE_UPDATE, handler);
+        resolve(roomState);
+      }
+    };
+    const t = setTimeout(() => {
+      socket.off(EVENTS.ROOM_STATE_UPDATE, handler);
+      reject(new Error('timeout waiting for a matching room state'));
+    }, timeoutMs);
+    socket.on(EVENTS.ROOM_STATE_UPDATE, handler);
+  });
+}
+
 function waitForStatus(socket: Socket, status: string, timeoutMs = 8000): Promise<ClientRoomState> {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error(`timeout waiting for status=${status}`)), timeoutMs);
@@ -121,6 +142,19 @@ async function main(): Promise<void> {
   const errP = once<{ code: string }>(guests[0].socket, EVENTS.ERROR);
   guests[0].socket.emit(EVENTS.JOIN_ROOM, { roomCode: 'XXXX', displayName: 'Hacker' });
   assert((await errP).code === 'room_not_found', 'joining a bad code errors');
+
+  console.log('\n— Random team assignment —');
+  const lobbyStateP = once<{ roomState: ClientRoomState }>(host.socket, EVENTS.ROOM_STATE_UPDATE);
+  host.socket.emit(EVENTS.UPDATE_SETTINGS, { roomCode: created.roomCode, settings: {} }); // no-op, forces a state sync
+  const lobbyState = (await lobbyStateP).roomState;
+  const redCount = lobbyState.players.filter((p) => p.teamId === 'team_red').length;
+  const blueCount = lobbyState.players.filter((p) => p.teamId === 'team_blue').length;
+  assert(lobbyState.players.every((p) => p.teamId !== null), 'every player got a team at join');
+  assert(redCount === 2 && blueCount === 2, `random mode keeps teams balanced (${redCount}v${blueCount})`);
+
+  const lockedErrP = once<{ code: string }>(guests[0].socket, EVENTS.ERROR);
+  guests[0].socket.emit(EVENTS.SWITCH_TEAM, { roomCode: created.roomCode, teamId: 'team_red' });
+  assert((await lockedErrP).code === 'teams_locked', 'switching teams is blocked in random mode');
 
   console.log('\n— Lobby settings update —');
   const settingsP = once<{ roomState: ClientRoomState }>(guests[0].socket, EVENTS.ROOM_STATE_UPDATE);
@@ -231,13 +265,32 @@ async function main(): Promise<void> {
   const s1 = mk('Can');
   const s2 = mk('Elif');
   const created2P = once<{ roomCode: string }>(h2.socket, EVENTS.ROOM_CREATED);
-  h2.socket.emit(EVENTS.CREATE_ROOM, { hostDisplayName: 'Kaptan', settings: { ...DEFAULT_SETTINGS } });
+  h2.socket.emit(EVENTS.CREATE_ROOM, {
+    hostDisplayName: 'Kaptan',
+    settings: { ...DEFAULT_SETTINGS, teamAssignment: 'manual' },
+  });
   const room2 = await created2P;
   for (const g of [s1, s2]) {
-    const jp = once(g.socket, EVENTS.ROOM_JOINED);
+    const jp = once<{ playerId: string }>(g.socket, EVENTS.ROOM_JOINED);
     g.socket.emit(EVENTS.JOIN_ROOM, { roomCode: room2.roomCode, displayName: g.name });
-    await jp;
+    g.playerId = (await jp).playerId;
   }
+
+  console.log('\n— Manual team selection —');
+  const switchTo = (c: TestClient, teamId: string): Promise<ClientRoomState> => {
+    const p = waitForState(c.socket, (rs) => rs.players.find((pl) => pl.id === c.playerId)?.teamId === teamId);
+    c.socket.emit(EVENTS.SWITCH_TEAM, { roomCode: room2.roomCode, teamId });
+    return p;
+  };
+  // pile everyone onto red — the game must refuse to start with an empty team
+  await switchTo(s1, 'team_red');
+  assert(true, 'player can pick a team in manual mode');
+  await switchTo(s2, 'team_red');
+  const emptyErrP = once<{ code: string }>(h2.socket, EVENTS.ERROR);
+  h2.socket.emit(EVENTS.START_GAME, {});
+  assert((await emptyErrP).code === 'empty_team', 'game refuses to start with an empty team');
+  await switchTo(s2, 'team_blue');
+
   const skipRound1P = once<{ roundNumber: number }>(h2.socket, EVENTS.ROUND_STARTED);
   h2.socket.emit(EVENTS.START_GAME, {});
   assert((await skipRound1P).roundNumber === 1, 'skip-test game started');
