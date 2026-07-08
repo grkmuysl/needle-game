@@ -1,0 +1,168 @@
+import type {
+  ClientRoomState,
+  JokerCardId,
+  PlayerRole,
+  RoomSettings,
+  ScoreAward,
+} from './types';
+
+/** Socket.IO event name constants — single source of truth for all three apps. */
+export const EVENTS = {
+  // Client → Server
+  CREATE_ROOM: 'create_room',
+  JOIN_ROOM: 'join_room',
+  START_GAME: 'start_game',
+  SUBMIT_CLUE: 'submit_clue',
+  MOVE_NEEDLE: 'move_needle',
+  LOCK_NEEDLE: 'lock_needle',
+  SUBMIT_OPPOSING_GUESS: 'submit_opposing_guess',
+  USE_JOKER_CARD: 'use_joker_card',
+  SEND_CHAT_MESSAGE: 'send_chat_message',
+  NEXT_ROUND: 'next_round', // host advances from reveal to the next round
+  PLAY_AGAIN: 'play_again', // host resets a finished game back to the lobby
+  UPDATE_SETTINGS: 'update_settings', // host edits room settings while in the lobby
+  SKIP_ROUND: 'skip_round', // host skips a stalled round (no score awarded)
+
+  // Server → Client
+  ROOM_CREATED: 'room_created',
+  ROOM_JOINED: 'room_joined',
+  ROOM_STATE_UPDATE: 'room_state_update',
+  ROUND_STARTED: 'round_started',
+  YOUR_HIDDEN_TARGET: 'your_hidden_target', // private: Mind Reader only
+  YOUR_ROLE: 'your_role', // private: each guessing player individually
+  CLUE_REVEALED: 'clue_revealed',
+  NEEDLE_MOVED: 'needle_moved',
+  WHEEL_SPIN_RESULT: 'wheel_spin_result', // sent per-socket to members of one team
+  ROUND_RESULT: 'round_result',
+  CHAT_MESSAGE_RECEIVED: 'chat_message_received',
+  ERROR: 'error_event',
+} as const;
+
+// ---- Client → Server payloads ----
+
+export interface CreateRoomPayload {
+  hostDisplayName: string;
+  settings: RoomSettings;
+  avatar?: string;
+}
+
+export interface JoinRoomPayload {
+  roomCode: string;
+  displayName: string;
+  avatar?: string;
+}
+
+export interface StartGamePayload {
+  roomCode: string;
+}
+
+export interface SubmitCluePayload {
+  roomCode: string;
+  clueText: string;
+}
+
+export interface MoveNeedlePayload {
+  roomCode: string;
+  newPosition: number;
+}
+
+export interface LockNeedlePayload {
+  roomCode: string;
+}
+
+export interface SubmitOpposingGuessPayload {
+  roomCode: string;
+  side: 'left' | 'right';
+}
+
+export interface UseJokerCardPayload {
+  roomCode: string;
+  cardId: JokerCardId;
+}
+
+export interface SendChatMessagePayload {
+  roomCode: string;
+  message: string;
+}
+
+export interface UpdateSettingsPayload {
+  roomCode: string;
+  settings: Partial<RoomSettings>;
+}
+
+export interface SkipRoundPayload {
+  roomCode: string;
+}
+
+// ---- Server → Client payloads ----
+
+export interface RoomCreatedPayload {
+  roomCode: string;
+  playerId: string;
+  roomState: ClientRoomState;
+}
+
+export interface RoomJoinedPayload {
+  roomCode: string;
+  playerId: string;
+  roomState: ClientRoomState;
+}
+
+export interface RoomStateUpdatePayload {
+  roomState: ClientRoomState;
+}
+
+export interface RoundStartedPayload {
+  roundNumber: number;
+  conceptLeftLabel: string;
+  conceptRightLabel: string;
+  mindReaderPlayerId: string;
+}
+
+export interface YourHiddenTargetPayload {
+  hiddenTarget: number;
+}
+
+export interface YourRolePayload {
+  role: PlayerRole;
+}
+
+export interface ClueRevealedPayload {
+  clueText: string;
+}
+
+export interface NeedleMovedPayload {
+  newPosition: number;
+}
+
+export interface WheelSpinResultPayload {
+  teamId: string;
+  cardId: JokerCardId;
+  /** all clients on the team seed the same animation so the spin lands identically in sync */
+  animationSeed: string;
+}
+
+export interface RoundResultPayload {
+  hiddenTarget: number;
+  lockedNeedlePosition: number;
+  scoreAwarded: ScoreAward[];
+  spyPlayerId: string | null;
+  opposingGuessCorrect: boolean | null;
+  /** true if the time-pressure decay capped the max score this round */
+  timeDecayApplied: boolean;
+  /** streak bonus points included in scoreAwarded, for the reveal UI */
+  streakBonus: ScoreAward[];
+  ringLabel: 'bullseye' | 'inner' | 'outer' | 'miss';
+}
+
+export interface ChatMessageReceivedPayload {
+  playerId: string;
+  displayName: string;
+  message: string;
+  timestamp: number;
+}
+
+export interface ErrorPayload {
+  code: string;
+  message: string;
+}

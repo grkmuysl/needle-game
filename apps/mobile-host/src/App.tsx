@@ -1,0 +1,607 @@
+import React, { useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import {
+  AVATARS,
+  DEFAULT_SETTINGS,
+  GAME_LIMITS,
+  type ClientRoomState,
+  type ClientRound,
+  type Player,
+  type RoundResultPayload,
+} from '@needle/shared';
+import { useGame, type GameClient } from './useGame';
+import { Dial } from './components/Dial';
+import { BigButton, Card, ChatPanel, JokerBadge, JokerWheel, RoundTimer, Scoreboard } from './components/parts';
+import { COLORS, RADIUS } from './theme';
+
+const RING_NAMES: Record<RoundResultPayload['ringLabel'], string> = {
+  bullseye: '🎯 TAM İSABET!',
+  inner: '🌟 İÇ HALKA!',
+  outer: '👌 DIŞ HALKA',
+  miss: '💨 ISKALADINIZ',
+};
+
+export default function App() {
+  const game = useGame();
+  const { room } = game;
+
+  return (
+    <SafeAreaView style={s.root}>
+      <StatusBar barStyle="light-content" backgroundColor={COLORS.bg1} />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={s.scroll}>
+          <View style={{ alignItems: 'center' }}>
+            <Text style={s.brand}>🎯 The Needle</Text>
+            <Text style={s.brandSub}>SOSYAL PARTİ OYUNU — HOST</Text>
+          </View>
+
+          {!game.connected && (
+            <Card>
+              <Text style={s.muted}>Sunucuya bağlanılıyor… (src/config.ts içindeki SERVER_URL’i kontrol et)</Text>
+            </Card>
+          )}
+          {game.connected && !room && <CreateRoomScreen game={game} />}
+          {room?.status === 'lobby' && <LobbyScreen game={game} room={room} />}
+          {room?.status === 'round_intro' && <RoundIntroScreen game={game} room={room} />}
+          {(room?.status === 'clue_phase' || room?.status === 'guessing_phase') && room.currentRound && (
+            <PlayScreen game={game} room={room} round={room.currentRound} />
+          )}
+          {room?.status === 'reveal_phase' && room.currentRound && (
+            <RevealScreen game={game} room={room} round={room.currentRound} />
+          )}
+          {room?.status === 'game_over' && <GameOverScreen game={game} room={room} />}
+        </ScrollView>
+      </KeyboardAvoidingView>
+      {game.error && (
+        <View style={s.errorToast}>
+          <Text style={{ color: '#fff', fontWeight: '800' }}>{game.error}</Text>
+        </View>
+      )}
+    </SafeAreaView>
+  );
+}
+
+function useMe(game: GameClient): Player | null {
+  return useMemo(
+    () => game.room?.players.find((p) => p.id === game.playerId) ?? null,
+    [game.room, game.playerId],
+  );
+}
+
+// ---- home / create room (§7.2 Host-1) ----
+
+function CreateRoomScreen({ game }: { game: GameClient }) {
+  const [name, setName] = useState('');
+  const [spy, setSpy] = useState<boolean>(DEFAULT_SETTINGS.spyRoleEnabled);
+  const [jokers, setJokers] = useState<boolean>(DEFAULT_SETTINGS.jokerCardsEnabled);
+  const [seconds, setSeconds] = useState<number>(DEFAULT_SETTINGS.roundTimeSeconds);
+  const [avatar, setAvatar] = useState(AVATARS[0]);
+
+  return (
+    <Card>
+      <Text style={s.h2}>Oda Kur</Text>
+      <Text style={s.label}>ADIN</Text>
+      <TextInput
+        style={s.input}
+        value={name}
+        maxLength={GAME_LIMITS.maxDisplayNameLength}
+        placeholder="Örn: Görkem"
+        placeholderTextColor={COLORS.inkSoft}
+        onChangeText={setName}
+      />
+      <Text style={s.label}>AVATARIN</Text>
+      <View style={s.avatarGrid}>
+        {AVATARS.map((a) => (
+          <TouchableOpacity
+            key={a}
+            style={[s.avatarOption, avatar === a && s.avatarSelected]}
+            onPress={() => setAvatar(a)}
+          >
+            <Text style={{ fontSize: 24 }}>{a}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <View style={s.toggleRow}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.toggleLabel}>🕵️ Casus Rolü</Text>
+          <Text style={s.muted}>Her tur bir tahminci gizlice sabotajcı olur</Text>
+        </View>
+        <Switch value={spy} onValueChange={setSpy} trackColor={{ true: COLORS.green }} />
+      </View>
+      <View style={s.toggleRow}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.toggleLabel}>🎰 Joker Kartları</Text>
+          <Text style={s.muted}>Her tur başında takımlara çarktan joker</Text>
+        </View>
+        <Switch value={jokers} onValueChange={setJokers} trackColor={{ true: COLORS.green }} />
+      </View>
+      <View style={s.toggleRow}>
+        <Text style={s.toggleLabel}>⏱️ Tur Süresi</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {[45, 60, 90].map((v) => (
+            <TouchableOpacity
+              key={v}
+              style={[s.timeChip, seconds === v && s.timeChipActive]}
+              onPress={() => setSeconds(v)}
+            >
+              <Text style={[s.timeChipText, seconds === v && { color: '#fff' }]}>{v}s</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+      <View style={{ height: 12 }} />
+      <BigButton
+        label="ODA KUR 🏠"
+        disabled={!name.trim()}
+        onPress={() =>
+          game.actions.createRoom(
+            name,
+            { spyRoleEnabled: spy, jokerCardsEnabled: jokers, roundTimeSeconds: seconds },
+            avatar,
+          )
+        }
+      />
+    </Card>
+  );
+}
+
+// ---- lobby (§7.2 Host-2) ----
+
+function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
+  const me = useMe(game);
+  const canStart = room.players.length >= GAME_LIMITS.minPlayers;
+
+  return (
+    <>
+      <View style={s.roomCode}>
+        <Text style={s.roomCodeHint}>ODA KODU — misafirler tarayıcıdan katılır</Text>
+        <Text style={s.roomCodeText}>{room.roomCode}</Text>
+      </View>
+      <Card>
+        <Text style={s.h2}>Oyuncular ({room.players.length})</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {room.players.map((p) => (
+            <View
+              key={p.id}
+              style={[
+                s.playerChip,
+                { borderColor: p.teamId === 'team_red' ? '#ff8fa3' : '#90caf9' },
+                !p.connected && { opacity: 0.4 },
+              ]}
+            >
+              <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
+              <Text style={{ fontWeight: '800', color: COLORS.ink }}>
+                {p.displayName}
+                {p.isHost ? ' ★' : ''}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </Card>
+      {me?.isHost && (
+        <Card>
+          <Text style={s.h2}>Ayarlar</Text>
+          <View style={s.toggleRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.toggleLabel}>🕵️ Casus Rolü</Text>
+            </View>
+            <Switch
+              value={room.settings.spyRoleEnabled}
+              onValueChange={(v) => game.actions.updateSettings({ spyRoleEnabled: v })}
+              trackColor={{ true: COLORS.green }}
+            />
+          </View>
+          <View style={s.toggleRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.toggleLabel}>🎰 Joker Kartları</Text>
+            </View>
+            <Switch
+              value={room.settings.jokerCardsEnabled}
+              onValueChange={(v) => game.actions.updateSettings({ jokerCardsEnabled: v })}
+              trackColor={{ true: COLORS.green }}
+            />
+          </View>
+          <View style={s.toggleRow}>
+            <Text style={s.toggleLabel}>⏱️ Tur Süresi</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {[45, 60, 90].map((v) => (
+                <TouchableOpacity
+                  key={v}
+                  style={[s.timeChip, room.settings.roundTimeSeconds === v && s.timeChipActive]}
+                  onPress={() => game.actions.updateSettings({ roundTimeSeconds: v })}
+                >
+                  <Text style={[s.timeChipText, room.settings.roundTimeSeconds === v && { color: '#fff' }]}>
+                    {v}s
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        </Card>
+      )}
+      {me?.isHost && (
+        <BigButton
+          label={canStart ? 'OYUNU BAŞLAT 🎮' : `En az ${GAME_LIMITS.minPlayers} oyuncu gerekli…`}
+          disabled={!canStart}
+          color={COLORS.green}
+          onPress={game.actions.startGame}
+        />
+      )}
+    </>
+  );
+}
+
+// ---- round intro ----
+
+function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
+  const round = room.currentRound!;
+  const isMindReader = round.mindReaderPlayerId === game.playerId;
+  const mindReader = room.players.find((p) => p.id === round.mindReaderPlayerId);
+
+  return (
+    <>
+      <Card style={{ alignItems: 'center' }}>
+        <Text style={s.h2}>
+          Tur {round.roundNumber} / {room.totalRounds}
+        </Text>
+        <Text style={s.muted}>
+          Akıl Okuyucu: {mindReader?.avatar} {mindReader?.displayName}
+        </Text>
+      </Card>
+      {isMindReader ? (
+        <Card style={{ alignItems: 'center', backgroundColor: '#fdf0d5' }}>
+          <Text style={{ fontSize: 52 }}>🧠</Text>
+          <Text style={s.roleTitle}>Sen Akıl Okuyucusun!</Text>
+          <Text style={[s.muted, { textAlign: 'center' }]}>
+            Gizli hedefi yalnızca sen göreceksin. Grubu tam oraya çekecek tek bir ipucu bul.
+          </Text>
+        </Card>
+      ) : game.myRole === 'spy' ? (
+        <Card style={{ alignItems: 'center', backgroundColor: COLORS.ink }}>
+          <Text style={{ fontSize: 52 }}>🕵️</Text>
+          <Text style={[s.roleTitle, { color: '#fff' }]}>Sen CASUSSUN</Text>
+          <Text style={{ color: '#cfc4f4', textAlign: 'center' }}>
+            Grubu belli etmeden yanlış yöne çek!
+          </Text>
+        </Card>
+      ) : (
+        <Card style={{ alignItems: 'center', backgroundColor: '#e0fbf8' }}>
+          <Text style={{ fontSize: 52 }}>🙂</Text>
+          <Text style={s.roleTitle}>Sen normal bir oyuncusun</Text>
+          <Text style={[s.muted, { textAlign: 'center' }]}>
+            İbreyi doğru yere taşı… ama içinizde bir casus olabilir!
+          </Text>
+        </Card>
+      )}
+      {room.settings.jokerCardsEnabled && game.wheel && (
+        <JokerWheel cardId={game.wheel.cardId} seed={game.wheel.animationSeed} />
+      )}
+    </>
+  );
+}
+
+// ---- clue + guessing (§7.2 Host-3/4) ----
+
+function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomState; round: ClientRound }) {
+  const me = useMe(game);
+  const isMindReader = round.mindReaderPlayerId === game.playerId;
+  const mindReader = room.players.find((p) => p.id === round.mindReaderPlayerId);
+  const [clueInput, setClueInput] = useState('');
+  const locked = round.lockedNeedlePosition !== null;
+  const iAmOpposing = me?.teamId != null && me.teamId !== (mindReader?.teamId ?? null);
+  const cluesGiven = round.clueText ? round.clueText.split(' • ').length : 0;
+  const canGiveAnotherClue = isMindReader && cluesGiven > 0 && cluesGiven < round.maxClues && !locked;
+
+  const submitClue = () => {
+    const c = clueInput.trim();
+    if (!c) return;
+    game.actions.submitClue(c);
+    setClueInput('');
+  };
+
+  return (
+    <>
+      <Scoreboard teams={room.teams} />
+      {isMindReader && (
+        <View style={s.mrBanner}>
+          <Text style={{ color: '#fff', fontWeight: '800' }}>🧠 AKIL OKUYUCU — hedefi sadece sen görüyorsun</Text>
+        </View>
+      )}
+
+      <Card>
+        <Text style={s.clueLabel}>İPUCU</Text>
+        {round.clueText ? (
+          <Text style={s.clueText}>“{round.clueText}”</Text>
+        ) : (
+          <Text style={[s.muted, { textAlign: 'center' }]}>
+            {isMindReader ? 'İpucunu yaz ve süreyi başlat!' : `${mindReader?.displayName} ipucunu düşünüyor…`}
+          </Text>
+        )}
+        <Dial
+          value={locked ? round.lockedNeedlePosition! : game.needle}
+          leftLabel={round.conceptLeftLabel}
+          rightLabel={round.conceptRightLabel}
+          target={isMindReader ? game.hiddenTarget : null}
+          onChange={!isMindReader && !locked && round.clueText ? game.actions.moveNeedle : undefined}
+          disabled={isMindReader || locked || !round.clueText}
+          locked={locked}
+        />
+        {round.clueText && !locked && <RoundTimer round={round} totalSeconds={room.settings.roundTimeSeconds} />}
+      </Card>
+
+      {isMindReader && (!round.clueText || canGiveAnotherClue) && (
+        <Card>
+          <Text style={s.label}>
+            {canGiveAnotherClue ? '💬 ÇİFT İPUCU HAKKIN VAR — İKİNCİ KELİME' : 'TEK KELİMELİK İPUCUN'}
+          </Text>
+          <TextInput
+            style={s.input}
+            value={clueInput}
+            maxLength={GAME_LIMITS.maxClueLength}
+            placeholder="Örn: karpuz"
+            placeholderTextColor={COLORS.inkSoft}
+            onChangeText={setClueInput}
+            onSubmitEditing={submitClue}
+          />
+          <BigButton label="İPUCUNU VER 💬" disabled={!clueInput.trim()} onPress={submitClue} />
+        </Card>
+      )}
+
+      {room.settings.jokerCardsEnabled && !locked && (
+        <JokerBadge room={room} myTeamId={me?.teamId ?? null} onUse={game.actions.useJoker} />
+      )}
+
+      {locked ? (
+        iAmOpposing && round.opposingGuessSide === null ? (
+          <Card>
+            <Text style={s.h2}>Bonus Tahmin! 🎁</Text>
+            <Text style={s.muted}>
+              İbre {round.lockedNeedlePosition} üzerinde kilitlendi. Gerçek hedef hangi tarafta?
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+              <View style={{ flex: 1 }}>
+                <BigButton label="⬅️ SOLDA" onPress={() => game.actions.submitOpposingGuess('left')} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <BigButton label="SAĞDA ➡️" color={COLORS.cool2} onPress={() => game.actions.submitOpposingGuess('right')} />
+              </View>
+            </View>
+          </Card>
+        ) : (
+          <Card style={{ alignItems: 'center' }}>
+            <Text style={s.muted}>🤔 İbre kilitlendi! Rakip takımın bonus tahmini bekleniyor…</Text>
+          </Card>
+        )
+      ) : (
+        round.clueText &&
+        !isMindReader && <BigButton label="İBREYİ KİLİTLE 🔒" color={COLORS.green} onPress={game.actions.lockNeedle} />
+      )}
+
+      <Card>
+        <ChatPanel chat={game.chat} onSend={game.actions.sendChat} />
+      </Card>
+
+      {me?.isHost && (
+        <TouchableOpacity style={s.skipBtn} onPress={game.actions.skipRound}>
+          <Text style={{ color: '#fff', fontWeight: '800' }}>⏭️ Turu Atla (puan verilmez)</Text>
+        </TouchableOpacity>
+      )}
+    </>
+  );
+}
+
+// ---- reveal (§7.2 Host-6) ----
+
+function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoomState; round: ClientRound }) {
+  const me = useMe(game);
+  const result = game.lastResult;
+  if (!result) return null;
+
+  const spy = result.spyPlayerId ? room.players.find((p) => p.id === result.spyPlayerId) : null;
+  const mindReader = room.players.find((p) => p.id === round.mindReaderPlayerId);
+  const mrTeam = room.teams.find((t) => t.id === mindReader?.teamId);
+  const mrAward = result.scoreAwarded.find((a) => a.teamId === mrTeam?.id);
+  const ringColor = { bullseye: COLORS.warm, inner: COLORS.green, outer: COLORS.cool, miss: COLORS.inkSoft }[result.ringLabel];
+
+  return (
+    <>
+      <Scoreboard teams={room.teams} />
+      <Card style={{ alignItems: 'center' }}>
+        <Text style={s.ringName}>{RING_NAMES[result.ringLabel]}</Text>
+        <Text style={[s.bigPoints, { color: ringColor }]}>+{mrAward?.points ?? 0}</Text>
+        <Text style={s.muted}>{mrTeam?.name} puanı</Text>
+        {result.timeDecayApplied && <Text style={{ color: COLORS.red, fontWeight: '800' }}>⏱️ Geç kilitlendi — puan tavanı düştü</Text>}
+        {result.streakBonus.length > 0 && <Text style={s.muted}>🔥 Seri bonusu dahil: +{result.streakBonus[0].points}</Text>}
+        <View style={{ alignSelf: 'stretch' }}>
+          <Dial
+            value={result.lockedNeedlePosition}
+            leftLabel={round.conceptLeftLabel}
+            rightLabel={round.conceptRightLabel}
+            target={result.hiddenTarget}
+            disabled
+            locked
+            showValue={false}
+          />
+        </View>
+        <Text style={[s.muted, { marginTop: 16 }]}>
+          Gizli hedef: {result.hiddenTarget} · Kilitlenen: {result.lockedNeedlePosition}
+        </Text>
+        {result.opposingGuessCorrect !== null && (
+          <Text style={s.muted}>
+            Bonus tahmin: {result.opposingGuessCorrect ? '✅ doğru (+1 rakip takıma)' : '❌ yanlış'}
+          </Text>
+        )}
+      </Card>
+      {room.settings.spyRoleEnabled && (
+        <Card style={{ backgroundColor: COLORS.ink, alignItems: 'center' }}>
+          <Text style={{ color: '#fff', fontWeight: '800' }}>
+            {spy ? `🕵️ Casus ${spy.avatar} ${spy.displayName} idi! Fark ettiniz mi?` : '🚨 Bu tur casus yoktu (Casus Paniği oynandı).'}
+          </Text>
+        </Card>
+      )}
+      {me?.isHost && (
+        <BigButton
+          label={round.roundNumber >= room.totalRounds ? 'SONUÇLARI GÖSTER 🏁' : 'SIRADAKİ TUR ▶️'}
+          onPress={game.actions.nextRound}
+        />
+      )}
+    </>
+  );
+}
+
+// ---- game over (§7.2 Host-7) ----
+
+function GameOverScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
+  const me = useMe(game);
+  const sorted = [...room.teams].sort((a, b) => b.score - a.score);
+  const isTie = sorted.length > 1 && sorted[0].score === sorted[1].score;
+
+  return (
+    <>
+      <Card style={{ alignItems: 'center' }}>
+        <Text style={s.h2}>🏆 Oyun Bitti!</Text>
+        <Text style={s.muted}>{isTie ? 'Berabere! Dostluk kazandı 🤝' : `${sorted[0].name} kazandı!`}</Text>
+      </Card>
+      {sorted.map((t, i) => (
+        <View
+          key={t.id}
+          style={[
+            s.finalTeam,
+            { backgroundColor: t.id === 'team_red' ? COLORS.red : COLORS.cool2 },
+            i === 0 && !isTie && { borderWidth: 4, borderColor: COLORS.accent },
+          ]}
+        >
+          <Text style={{ color: '#fff', fontWeight: '900', fontSize: 18 }}>
+            {i === 0 && !isTie ? '👑 ' : ''}
+            {t.name}
+          </Text>
+          <Text style={{ color: '#fff', fontWeight: '900', fontSize: 24 }}>{t.score}</Text>
+        </View>
+      ))}
+      {me?.isHost && <BigButton label="TEKRAR OYNA 🔄" color={COLORS.green} onPress={game.actions.playAgain} />}
+    </>
+  );
+}
+
+const s = StyleSheet.create({
+  root: { flex: 1, backgroundColor: COLORS.bg1 },
+  scroll: { padding: 16, gap: 14, paddingBottom: 40 },
+  brand: { color: '#fff', fontSize: 26, fontWeight: '900' },
+  brandSub: { color: '#cfc4f4', fontSize: 11, fontWeight: '700', letterSpacing: 2 },
+  h2: { fontSize: 20, fontWeight: '800', color: COLORS.ink, marginBottom: 8 },
+  muted: { color: COLORS.inkSoft, fontSize: 13 },
+  label: { fontSize: 12, fontWeight: '800', color: COLORS.inkSoft, letterSpacing: 1, marginBottom: 6 },
+  input: {
+    borderWidth: 3,
+    borderColor: '#e4defa',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    fontSize: 17,
+    fontWeight: '700',
+    color: COLORS.ink,
+    backgroundColor: '#faf8ff',
+    marginBottom: 12,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#efeafd',
+    gap: 10,
+  },
+  toggleLabel: { fontWeight: '800', fontSize: 15, color: COLORS.ink },
+  timeChip: {
+    borderRadius: 999,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    backgroundColor: '#ece7fb',
+  },
+  timeChipActive: { backgroundColor: COLORS.ink },
+  timeChipText: { fontWeight: '800', color: COLORS.inkSoft },
+  roomCode: {
+    borderRadius: RADIUS,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255,255,255,0.5)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
+    padding: 14,
+  },
+  roomCodeHint: { color: '#d8cef5', fontSize: 12 },
+  roomCodeText: { color: COLORS.accent, fontSize: 42, fontWeight: '900', letterSpacing: 10 },
+  playerChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.chipBg,
+    borderRadius: 999,
+    borderWidth: 2,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  mrBanner: {
+    backgroundColor: COLORS.purple,
+    borderRadius: 14,
+    padding: 12,
+  },
+  clueLabel: {
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 2,
+    color: COLORS.inkSoft,
+  },
+  clueText: { textAlign: 'center', fontSize: 30, fontWeight: '900', color: COLORS.ink },
+  roleTitle: { fontSize: 22, fontWeight: '900', color: COLORS.ink, marginVertical: 6 },
+  avatarGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  avatarOption: {
+    padding: 8,
+    borderRadius: 12,
+    backgroundColor: '#ece7fb',
+    borderWidth: 3,
+    borderColor: 'transparent',
+  },
+  avatarSelected: { borderColor: COLORS.cool, backgroundColor: '#fff' },
+  skipBtn: {
+    alignSelf: 'center',
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.35)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    paddingVertical: 9,
+    paddingHorizontal: 18,
+  },
+  ringName: { fontSize: 14, fontWeight: '900', letterSpacing: 2, color: COLORS.inkSoft },
+  bigPoints: { fontSize: 56, fontWeight: '900' },
+  finalTeam: {
+    borderRadius: 14,
+    padding: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  errorToast: {
+    position: 'absolute',
+    bottom: 20,
+    alignSelf: 'center',
+    backgroundColor: COLORS.red,
+    borderRadius: 999,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+  },
+});

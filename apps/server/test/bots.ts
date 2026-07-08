@@ -1,0 +1,69 @@
+/** Two self-playing guest bots for manual UI verification. Usage: tsx bots.ts <ROOMCODE> */
+import { io, type Socket } from 'socket.io-client';
+
+const ROOM = process.argv[2];
+if (!ROOM) throw new Error('room code required');
+const URL = 'http://localhost:3001';
+
+function bot(name: string, lockDelayMs: number | null) {
+  const s: Socket = io(URL, { transports: ['websocket'] });
+  let myId = '';
+  let lockTimer: ReturnType<typeof setTimeout> | null = null;
+  let actedThisRound = false;
+  let guessedThisLock = false;
+
+  s.on('connect', () => s.emit('join_room', { roomCode: ROOM, displayName: name }));
+  s.on('room_joined', ({ playerId }) => {
+    myId = playerId;
+    console.log(`${name} joined as ${playerId}`);
+  });
+  s.on('error_event', (e) => console.log(`${name} error:`, e));
+
+  s.on('round_started', () => {
+    actedThisRound = false;
+    guessedThisLock = false;
+    if (lockTimer) clearTimeout(lockTimer);
+  });
+
+  s.on('your_hidden_target', () => {
+    // I'm the Mind Reader this round — give a clue shortly after the intro
+    setTimeout(() => {
+      s.emit('submit_clue', { roomCode: ROOM, clueText: `bot-ipucu-${name}` });
+      s.emit('send_chat_message', { roomCode: ROOM, message: 'İpucumu verdim, iyi şanslar! 🤖' });
+    }, 6000);
+  });
+
+  s.on('room_state_update', ({ roomState }) => {
+    const r = roomState.currentRound;
+    if (!r) return;
+    const me = roomState.players.find((p: any) => p.id === myId);
+    const mr = roomState.players.find((p: any) => p.id === r.mindReaderPlayerId);
+    const iAmMr = r.mindReaderPlayerId === myId;
+
+    if (roomState.status === 'guessing_phase' && r.clueText && r.lockedNeedlePosition === null && !iAmMr && !actedThisRound) {
+      actedThisRound = true;
+      setTimeout(() => {
+        s.emit('send_chat_message', { roomCode: ROOM, message: 'Bence 60 civarı olmalı 🤔' });
+        s.emit('move_needle', { roomCode: ROOM, newPosition: 55 + Math.floor(Math.random() * 10) });
+      }, 1500);
+      if (lockDelayMs !== null) {
+        lockTimer = setTimeout(() => s.emit('lock_needle', { roomCode: ROOM }), lockDelayMs);
+      }
+    }
+
+    if (
+      roomState.status === 'guessing_phase' &&
+      r.lockedNeedlePosition !== null &&
+      r.opposingGuessSide === null &&
+      me?.teamId && mr?.teamId && me.teamId !== mr.teamId &&
+      !guessedThisLock
+    ) {
+      guessedThisLock = true;
+      setTimeout(() => s.emit('submit_opposing_guess', { roomCode: ROOM, side: Math.random() > 0.5 ? 'left' : 'right' }), 2000);
+    }
+  });
+}
+
+bot('AyşeBot', 12000); // this bot locks the needle 12s after the clue
+bot('MehmetBot', null);
+console.log(`bots connecting to room ${ROOM}…`);

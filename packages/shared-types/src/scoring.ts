@@ -1,0 +1,107 @@
+/** Ring-based scoring thresholds — tune here, nowhere else. */
+export const SCORING_RINGS = {
+  bullseye: { maxDistance: 2, points: 4 },
+  inner: { maxDistance: 6, points: 2 },
+  outer: { maxDistance: 12, points: 1 },
+} as const;
+
+export type RingLabel = 'bullseye' | 'inner' | 'outer' | 'miss';
+
+/**
+ * Time-pressure decay (two-stage, per spec §2.7):
+ * full score value until 75% of the timer has elapsed,
+ * afterwards the max score is capped at the Inner Ring value.
+ */
+export const TIME_DECAY = {
+  fullScoreUntilRatio: 0.75,
+  cappedMaxPoints: SCORING_RINGS.inner.points,
+} as const;
+
+/** Combo/streak (§2.8): Bullseye or Inner Ring extends the streak, a total miss resets it. */
+export const STREAK = {
+  minPointsToExtend: SCORING_RINGS.inner.points,
+  bonusCap: 3,
+} as const;
+
+export const GAME_LIMITS = {
+  minPlayers: 3,
+  maxPlayers: 10,
+  roomCodeLength: 4,
+  maxClueLength: 40,
+  maxChatLength: 200,
+  maxDisplayNameLength: 16,
+} as const;
+
+export const DEFAULT_SETTINGS = {
+  spyRoleEnabled: true,
+  jokerCardsEnabled: true,
+  roundTimeSeconds: 60,
+  targetRangeMin: 10,
+  targetRangeMax: 90,
+} as const;
+
+export function ringForDistance(distance: number): RingLabel {
+  const d = Math.abs(distance);
+  if (d <= SCORING_RINGS.bullseye.maxDistance) return 'bullseye';
+  if (d <= SCORING_RINGS.inner.maxDistance) return 'inner';
+  if (d <= SCORING_RINGS.outer.maxDistance) return 'outer';
+  return 'miss';
+}
+
+export function pointsForRing(ring: RingLabel): number {
+  if (ring === 'miss') return 0;
+  return SCORING_RINGS[ring].points;
+}
+
+export interface RoundScoreInput {
+  hiddenTarget: number;
+  lockedPosition: number;
+  /** ms elapsed in the guessing phase when the needle locked */
+  elapsedMs: number;
+  /** total guessing-phase duration in ms */
+  totalMs: number;
+  doubleOrNothingActive: boolean;
+  /** the team's streak count BEFORE this round */
+  streakBefore: number;
+}
+
+export interface RoundScoreResult {
+  ring: RingLabel;
+  basePoints: number;
+  timeDecayApplied: boolean;
+  doubled: boolean;
+  streakAfter: number;
+  streakBonus: number;
+  totalPoints: number;
+}
+
+export function computeRoundScore(input: RoundScoreInput): RoundScoreResult {
+  const ring = ringForDistance(input.lockedPosition - input.hiddenTarget);
+  let basePoints = pointsForRing(ring);
+
+  const ratio = input.totalMs > 0 ? input.elapsedMs / input.totalMs : 0;
+  const timeDecayApplied =
+    ratio > TIME_DECAY.fullScoreUntilRatio && basePoints > TIME_DECAY.cappedMaxPoints;
+  if (timeDecayApplied) basePoints = TIME_DECAY.cappedMaxPoints;
+
+  // Double or Nothing: doubled on any hit, zero on a full miss (zero already)
+  const doubled = input.doubleOrNothingActive && basePoints > 0;
+  const afterJoker = doubled ? basePoints * 2 : basePoints;
+
+  let streakAfter: number;
+  if (basePoints >= STREAK.minPointsToExtend) streakAfter = input.streakBefore + 1;
+  else if (basePoints === 0) streakAfter = 0;
+  else streakAfter = input.streakBefore; // outer ring: keeps but does not extend
+
+  const streakBonus = streakAfter > 1 ? Math.min(streakAfter - 1, STREAK.bonusCap) : 0;
+
+  return {
+    ring,
+    basePoints,
+    timeDecayApplied,
+    doubled,
+    streakAfter,
+    streakBonus,
+    totalPoints: afterJoker + streakBonus,
+  };
+}

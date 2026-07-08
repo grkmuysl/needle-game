@@ -1,0 +1,709 @@
+import { randomUUID, randomInt, randomBytes } from 'node:crypto';
+import type { Server, Socket } from 'socket.io';
+import {
+  AVATARS,
+  CONCEPT_CARDS,
+  DEFAULT_SETTINGS,
+  EVENTS,
+  FREEZE_SECONDS,
+  GAME_LIMITS,
+  JOKER_CARD_IDS,
+  computeRoundScore,
+  type ChatMessageReceivedPayload,
+  type ClientRoomState,
+  type ConceptCard,
+  type CreateRoomPayload,
+  type JoinRoomPayload,
+  type JokerCardId,
+  type Player,
+  type RoomSettings,
+  type RoomState,
+  type Round,
+  type RoundResultPayload,
+  type ScoreAward,
+  type SendChatMessagePayload,
+  type SkipRoundPayload,
+  type SubmitCluePayload,
+  type UpdateSettingsPayload,
+  type SubmitOpposingGuessPayload,
+  type UseJokerCardPayload,
+  type MoveNeedlePayload,
+} from '@needle/shared';
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
+const INTRO_MS = Number(process.env.NEEDLE_INTRO_MS) || 5000; // role reveal + wheel animation window
+const OPPOSING_GUESS_TIMEOUT_MS = Number(process.env.NEEDLE_OPPOSING_GUESS_MS) || 25_000;
+// a Mind Reader who never submits a clue must not stall the game forever
+const CLUE_TIMEOUT_MS = Number(process.env.NEEDLE_CLUE_TIMEOUT_MS) || 90_000;
+const EMPTY_ROOM_TTL_MS = 5 * 60_000;
+
+interface ServerRoom {
+  state: RoomState;
+  deck: ConceptCard[];
+  mindReaderOrder: string[];
+  /** playerId -> live socket id */
+  sockets: Map<string, string>;
+  phaseTimer: ReturnType<typeof setTimeout> | null;
+  cleanupTimer: ReturnType<typeof setTimeout> | null;
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/**
+ * Security boundary (§6): strip hiddenTarget and spyPlayerId from everything
+ * that goes over the wire. They only ever travel via the private
+ * your_hidden_target / your_role events and the post-lock round_result reveal.
+ */
+function sanitizeRound(round: Round | null) {
+  if (!round) return null;
+  const { hiddenTarget: _t, spyPlayerId: _s, ...safe } = round;
+  return safe;
+}
+
+function sanitizeState(state: RoomState): ClientRoomState {
+  return {
+    ...state,
+    currentRound: sanitizeRound(state.currentRound),
+    roundHistory: state.roundHistory.map((r) => sanitizeRound(r)!),
+  };
+}
+
+export class GameServer {
+  private rooms = new Map<string, ServerRoom>();
+
+  constructor(private io: Server) {}
+
+  attach(socket: Socket): void {
+    socket.on(EVENTS.CREATE_ROOM, (p: CreateRoomPayload) => this.guard(socket, () => this.createRoom(socket, p)));
+    socket.on(EVENTS.JOIN_ROOM, (p: JoinRoomPayload) => this.guard(socket, () => this.joinRoom(socket, p)));
+    socket.on(EVENTS.START_GAME, () => this.guard(socket, () => this.startGame(socket)));
+    socket.on(EVENTS.SUBMIT_CLUE, (p: SubmitCluePayload) => this.guard(socket, () => this.submitClue(socket, p)));
+    socket.on(EVENTS.MOVE_NEEDLE, (p: MoveNeedlePayload) => this.guard(socket, () => this.moveNeedle(socket, p)));
+    socket.on(EVENTS.LOCK_NEEDLE, () => this.guard(socket, () => this.lockNeedle(socket)));
+    socket.on(EVENTS.SUBMIT_OPPOSING_GUESS, (p: SubmitOpposingGuessPayload) => this.guard(socket, () => this.submitOpposingGuess(socket, p)));
+    socket.on(EVENTS.USE_JOKER_CARD, (p: UseJokerCardPayload) => this.guard(socket, () => this.useJokerCard(socket, p)));
+    socket.on(EVENTS.SEND_CHAT_MESSAGE, (p: SendChatMessagePayload) => this.guard(socket, () => this.sendChat(socket, p)));
+    socket.on(EVENTS.NEXT_ROUND, () => this.guard(socket, () => this.nextRound(socket)));
+    socket.on(EVENTS.PLAY_AGAIN, () => this.guard(socket, () => this.playAgain(socket)));
+    socket.on(EVENTS.UPDATE_SETTINGS, (p: UpdateSettingsPayload) => this.guard(socket, () => this.updateSettings(socket, p)));
+    socket.on(EVENTS.SKIP_ROUND, (_p: SkipRoundPayload) => this.guard(socket, () => this.skipRound(socket)));
+    socket.on('disconnect', () => this.onDisconnect(socket));
+  }
+
+  private guard(socket: Socket, fn: () => void): void {
+    try {
+      fn();
+    } catch (err) {
+      console.error('handler error', err);
+      this.error(socket, 'internal', 'Beklenmeyen bir hata oluştu.');
+    }
+  }
+
+  private error(socket: Socket, code: string, message: string): void {
+    socket.emit(EVENTS.ERROR, { code, message });
+  }
+
+  private broadcastState(room: ServerRoom): void {
+    this.io.to(room.state.roomCode).emit(EVENTS.ROOM_STATE_UPDATE, { roomState: sanitizeState(room.state) });
+  }
+
+  private systemChat(room: ServerRoom, message: string): void {
+    const payload: ChatMessageReceivedPayload = {
+      playerId: 'system',
+      displayName: '⚡ Oyun',
+      message,
+      timestamp: Date.now(),
+    };
+    this.io.to(room.state.roomCode).emit(EVENTS.CHAT_MESSAGE_RECEIVED, payload);
+  }
+
+  // ---- lookup helpers ----
+
+  private roomOf(socket: Socket): ServerRoom | null {
+    const code: string | undefined = socket.data.roomCode;
+    return (code && this.rooms.get(code)) || null;
+  }
+
+  private playerOf(socket: Socket, room: ServerRoom): Player | null {
+    return room.state.players.find((p) => p.id === socket.data.playerId) ?? null;
+  }
+
+  private socketOf(room: ServerRoom, playerId: string): Socket | null {
+    const sid = room.sockets.get(playerId);
+    return sid ? (this.io.sockets.sockets.get(sid) ?? null) : null;
+  }
+
+  private teamOf(room: ServerRoom, player: Player) {
+    return room.state.teams.find((t) => t.id === player.teamId) ?? null;
+  }
+
+  private clearPhaseTimer(room: ServerRoom): void {
+    if (room.phaseTimer) {
+      clearTimeout(room.phaseTimer);
+      room.phaseTimer = null;
+    }
+  }
+
+  // ---- room lifecycle ----
+
+  private sanitizeSettings(s: Partial<RoomSettings> | undefined, base: RoomSettings): RoomSettings {
+    return {
+      spyRoleEnabled: typeof s?.spyRoleEnabled === 'boolean' ? s.spyRoleEnabled : base.spyRoleEnabled,
+      jokerCardsEnabled: typeof s?.jokerCardsEnabled === 'boolean' ? s.jokerCardsEnabled : base.jokerCardsEnabled,
+      roundTimeSeconds: Math.min(300, Math.max(20, Number(s?.roundTimeSeconds ?? base.roundTimeSeconds) || base.roundTimeSeconds)),
+      targetRangeMin: Math.min(45, Math.max(0, Number(s?.targetRangeMin ?? base.targetRangeMin))),
+      targetRangeMax: Math.max(55, Math.min(100, Number(s?.targetRangeMax ?? base.targetRangeMax))),
+    };
+  }
+
+  private sanitizeAvatar(avatar: string | undefined): string | null {
+    return avatar && AVATARS.includes(avatar) ? avatar : null;
+  }
+
+  private createRoom(socket: Socket, payload: CreateRoomPayload): void {
+    const name = (payload?.hostDisplayName ?? '').trim().slice(0, GAME_LIMITS.maxDisplayNameLength);
+    if (!name) return this.error(socket, 'invalid_name', 'Bir isim girmelisin.');
+
+    let roomCode = '';
+    do {
+      roomCode = Array.from({ length: GAME_LIMITS.roomCodeLength }, () =>
+        ROOM_CODE_ALPHABET[randomInt(ROOM_CODE_ALPHABET.length)],
+      ).join('');
+    } while (this.rooms.has(roomCode));
+
+    const settings = this.sanitizeSettings(payload?.settings, { ...DEFAULT_SETTINGS });
+
+    const host: Player = {
+      id: randomUUID(),
+      displayName: name,
+      isHost: true,
+      teamId: 'team_red',
+      connected: true,
+      avatar: this.sanitizeAvatar(payload?.avatar) ?? AVATARS[0],
+    };
+
+    const room: ServerRoom = {
+      state: {
+        roomCode,
+        status: 'lobby',
+        settings,
+        players: [host],
+        teams: [
+          { id: 'team_red', name: 'Kırmızı Takım', score: 0, streak: 0 },
+          { id: 'team_blue', name: 'Mavi Takım', score: 0, streak: 0 },
+        ],
+        currentRound: null,
+        roundHistory: [],
+        totalRounds: 0,
+      },
+      deck: shuffle(CONCEPT_CARDS),
+      mindReaderOrder: [],
+      sockets: new Map([[host.id, socket.id]]),
+      phaseTimer: null,
+      cleanupTimer: null,
+    };
+    this.rooms.set(roomCode, room);
+
+    socket.data.roomCode = roomCode;
+    socket.data.playerId = host.id;
+    socket.join(roomCode);
+
+    socket.emit(EVENTS.ROOM_CREATED, { roomCode, playerId: host.id, roomState: sanitizeState(room.state) });
+  }
+
+  private joinRoom(socket: Socket, payload: JoinRoomPayload): void {
+    const roomCode = (payload?.roomCode ?? '').trim().toUpperCase();
+    const name = (payload?.displayName ?? '').trim().slice(0, GAME_LIMITS.maxDisplayNameLength);
+    const room = this.rooms.get(roomCode);
+
+    if (!room) return this.error(socket, 'room_not_found', 'Bu kodla bir oda bulunamadı.');
+    if (!name) return this.error(socket, 'invalid_name', 'Bir isim girmelisin.');
+    if (room.state.status !== 'lobby') return this.error(socket, 'game_in_progress', 'Oyun çoktan başladı.');
+    if (room.state.players.length >= GAME_LIMITS.maxPlayers) return this.error(socket, 'room_full', 'Oda dolu.');
+    if (room.state.players.some((p) => p.displayName.toLowerCase() === name.toLowerCase()))
+      return this.error(socket, 'name_taken', 'Bu isim odada zaten var.');
+
+    // auto-balance onto the smaller team
+    const counts = room.state.teams.map((t) => ({
+      id: t.id,
+      n: room.state.players.filter((p) => p.teamId === t.id).length,
+    }));
+    counts.sort((a, b) => a.n - b.n);
+
+    const usedAvatars = new Set(room.state.players.map((p) => p.avatar));
+    const avatar =
+      this.sanitizeAvatar(payload?.avatar) ??
+      AVATARS.find((a) => !usedAvatars.has(a)) ??
+      AVATARS[randomInt(AVATARS.length)];
+
+    const player: Player = {
+      id: randomUUID(),
+      displayName: name,
+      isHost: false,
+      teamId: counts[0].id,
+      connected: true,
+      avatar,
+    };
+    room.state.players.push(player);
+    room.sockets.set(player.id, socket.id);
+
+    if (room.cleanupTimer) {
+      clearTimeout(room.cleanupTimer);
+      room.cleanupTimer = null;
+    }
+
+    socket.data.roomCode = roomCode;
+    socket.data.playerId = player.id;
+    socket.join(roomCode);
+
+    socket.emit(EVENTS.ROOM_JOINED, { roomCode, playerId: player.id, roomState: sanitizeState(room.state) });
+    this.broadcastState(room);
+  }
+
+  private startGame(socket: Socket): void {
+    const room = this.roomOf(socket);
+    if (!room) return this.error(socket, 'no_room', 'Bir odada değilsin.');
+    const player = this.playerOf(socket, room);
+    if (!player?.isHost) return this.error(socket, 'not_host', 'Oyunu sadece oda sahibi başlatabilir.');
+    if (room.state.status !== 'lobby') return this.error(socket, 'bad_phase', 'Oyun zaten başladı.');
+    if (room.state.players.length < GAME_LIMITS.minPlayers)
+      return this.error(socket, 'not_enough_players', `En az ${GAME_LIMITS.minPlayers} oyuncu gerekli.`);
+
+    room.mindReaderOrder = shuffle(room.state.players.map((p) => p.id));
+    room.state.totalRounds = room.state.players.length;
+    this.startRound(room, 1);
+  }
+
+  private startRound(room: ServerRoom, roundNumber: number): void {
+    this.clearPhaseTimer(room);
+    if (room.state.currentRound) room.state.roundHistory.push(room.state.currentRound);
+
+    if (room.deck.length === 0) room.deck = shuffle(CONCEPT_CARDS);
+    const concept = room.deck.pop()!;
+
+    const { targetRangeMin: min, targetRangeMax: max } = room.state.settings;
+    const hiddenTarget = min + randomInt(max - min + 1);
+
+    const mindReaderPlayerId = room.mindReaderOrder[(roundNumber - 1) % room.mindReaderOrder.length];
+    const guessers = room.state.players.filter((p) => p.id !== mindReaderPlayerId);
+    const spyPlayerId = room.state.settings.spyRoleEnabled
+      ? guessers[randomInt(guessers.length)].id
+      : null;
+
+    const round: Round = {
+      roundNumber,
+      conceptLeftLabel: concept.left,
+      conceptRightLabel: concept.right,
+      hiddenTarget,
+      mindReaderPlayerId,
+      spyPlayerId,
+      clueText: null,
+      maxClues: 1,
+      needlePosition: 50,
+      lockedNeedlePosition: null,
+      opposingGuessSide: null,
+      activeJokerCards: [],
+      scoreAwarded: [],
+      startedAt: 0,
+      deadlineAt: null,
+    };
+
+    // Joker wheel: server picks the result now, clients replay the same seeded spin (§2.6)
+    if (room.state.settings.jokerCardsEnabled) {
+      for (const team of room.state.teams) {
+        const members = room.state.players.filter((p) => p.teamId === team.id);
+        if (members.length === 0) continue;
+        const cardId: JokerCardId = JOKER_CARD_IDS[randomInt(JOKER_CARD_IDS.length)];
+        round.activeJokerCards.push({ teamId: team.id, cardId, used: false });
+        const animationSeed = randomBytes(8).toString('hex');
+        for (const member of members) {
+          this.socketOf(room, member.id)?.emit(EVENTS.WHEEL_SPIN_RESULT, { teamId: team.id, cardId, animationSeed });
+        }
+      }
+    }
+
+    room.state.currentRound = round;
+    room.state.status = 'round_intro';
+
+    this.io.to(room.state.roomCode).emit(EVENTS.ROUND_STARTED, {
+      roundNumber,
+      conceptLeftLabel: concept.left,
+      conceptRightLabel: concept.right,
+      mindReaderPlayerId,
+    });
+
+    // Private payloads — targeted sockets only, never the room broadcast (§6)
+    this.socketOf(room, mindReaderPlayerId)?.emit(EVENTS.YOUR_HIDDEN_TARGET, { hiddenTarget });
+    for (const guesser of guessers) {
+      this.socketOf(room, guesser.id)?.emit(EVENTS.YOUR_ROLE, {
+        role: guesser.id === spyPlayerId ? 'spy' : 'player',
+      });
+    }
+
+    this.broadcastState(room);
+
+    room.phaseTimer = setTimeout(() => {
+      if (room.state.currentRound !== round || room.state.status !== 'round_intro') return;
+      room.state.status = 'clue_phase';
+      this.broadcastState(room);
+      // if the Mind Reader never delivers a clue, skip the round instead of stalling
+      room.phaseTimer = setTimeout(() => {
+        if (room.state.currentRound === round && room.state.status === 'clue_phase' && round.clueText === null) {
+          this.doSkipRound(room, 'İpucu gelmedi, tur atlandı.');
+        }
+      }, CLUE_TIMEOUT_MS);
+    }, INTRO_MS);
+  }
+
+  // ---- round flow ----
+
+  private submitClue(socket: Socket, payload: SubmitCluePayload): void {
+    const room = this.roomOf(socket);
+    const round = room?.state.currentRound;
+    if (!room || !round) return this.error(socket, 'no_round', 'Aktif bir tur yok.');
+    if (socket.data.playerId !== round.mindReaderPlayerId)
+      return this.error(socket, 'not_mind_reader', 'İpucunu sadece Akıl Okuyucu verebilir.');
+
+    const clue = (payload?.clueText ?? '').trim().slice(0, GAME_LIMITS.maxClueLength);
+    if (!clue) return this.error(socket, 'invalid_clue', 'İpucu boş olamaz.');
+
+    if (room.state.status === 'clue_phase' || (room.state.status === 'round_intro' && round.clueText === null)) {
+      // first clue starts the guessing phase and its timer
+      round.clueText = clue;
+      round.startedAt = Date.now();
+      round.deadlineAt = round.startedAt + room.state.settings.roundTimeSeconds * 1000;
+      room.state.status = 'guessing_phase';
+      this.clearPhaseTimer(room);
+      this.armAutoLock(room, round);
+    } else if (
+      room.state.status === 'guessing_phase' &&
+      round.lockedNeedlePosition === null &&
+      round.maxClues > 1 &&
+      round.clueText !== null &&
+      round.clueText.split(' • ').length < round.maxClues
+    ) {
+      round.clueText = `${round.clueText} • ${clue}`; // Double Clue second word
+    } else {
+      return this.error(socket, 'bad_phase', 'Şu anda ipucu veremezsin.');
+    }
+
+    this.io.to(room.state.roomCode).emit(EVENTS.CLUE_REVEALED, { clueText: round.clueText });
+    this.broadcastState(room);
+  }
+
+  private armAutoLock(room: ServerRoom, round: Round): void {
+    this.clearPhaseTimer(room);
+    if (!round.deadlineAt) return;
+    room.phaseTimer = setTimeout(() => {
+      if (room.state.currentRound === round && room.state.status === 'guessing_phase' && round.lockedNeedlePosition === null) {
+        this.doLock(room, round);
+      }
+    }, Math.max(0, round.deadlineAt - Date.now()));
+  }
+
+  private moveNeedle(socket: Socket, payload: MoveNeedlePayload): void {
+    const room = this.roomOf(socket);
+    const round = room?.state.currentRound;
+    if (!room || !round || room.state.status !== 'guessing_phase' || round.lockedNeedlePosition !== null) return;
+    if (socket.data.playerId === round.mindReaderPlayerId) return; // Mind Reader never touches the needle
+
+    const pos = Math.round(Number(payload?.newPosition));
+    if (!Number.isFinite(pos)) return;
+    round.needlePosition = Math.min(100, Math.max(0, pos));
+    // high-frequency: broadcast the light event only, not the full state
+    socket.to(room.state.roomCode).emit(EVENTS.NEEDLE_MOVED, { newPosition: round.needlePosition });
+  }
+
+  private lockNeedle(socket: Socket): void {
+    const room = this.roomOf(socket);
+    const round = room?.state.currentRound;
+    if (!room || !round || room.state.status !== 'guessing_phase' || round.lockedNeedlePosition !== null)
+      return this.error(socket, 'bad_phase', 'Şu anda kilitleyemezsin.');
+    if (socket.data.playerId === round.mindReaderPlayerId)
+      return this.error(socket, 'not_guesser', 'Akıl Okuyucu ibreyi kilitleyemez.');
+    this.doLock(room, round);
+  }
+
+  private doLock(room: ServerRoom, round: Round): void {
+    this.clearPhaseTimer(room);
+    round.lockedNeedlePosition = round.needlePosition ?? 50;
+
+    const mindReader = room.state.players.find((p) => p.id === round.mindReaderPlayerId)!;
+    const opposing = room.state.teams.find(
+      (t) => t.id !== mindReader.teamId && room.state.players.some((p) => p.teamId === t.id && p.connected),
+    );
+
+    if (!opposing) {
+      this.finalizeRound(room, round);
+      return;
+    }
+
+    this.systemChat(room, `İbre ${round.lockedNeedlePosition} üzerinde kilitlendi! ${opposing.name}: gerçek hedef solda mı sağda mı?`);
+    this.broadcastState(room);
+
+    room.phaseTimer = setTimeout(() => {
+      if (room.state.currentRound === round && room.state.status === 'guessing_phase') {
+        this.finalizeRound(room, round); // opposing team stalled — resolve without the bonus guess
+      }
+    }, OPPOSING_GUESS_TIMEOUT_MS);
+  }
+
+  private submitOpposingGuess(socket: Socket, payload: SubmitOpposingGuessPayload): void {
+    const room = this.roomOf(socket);
+    const round = room?.state.currentRound;
+    if (!room || !round || room.state.status !== 'guessing_phase' || round.lockedNeedlePosition === null)
+      return this.error(socket, 'bad_phase', 'Bonus tahmin için doğru an değil.');
+    if (round.opposingGuessSide !== null) return this.error(socket, 'already_guessed', 'Bonus tahmin zaten yapıldı.');
+
+    const player = this.playerOf(socket, room);
+    const mindReader = room.state.players.find((p) => p.id === round.mindReaderPlayerId)!;
+    if (!player || player.teamId === mindReader.teamId)
+      return this.error(socket, 'wrong_team', 'Bonus tahmini sadece rakip takım yapabilir.');
+
+    const side = payload?.side;
+    if (side !== 'left' && side !== 'right') return this.error(socket, 'invalid_guess', 'Geçersiz tahmin.');
+
+    round.opposingGuessSide = side;
+    this.finalizeRound(room, round);
+  }
+
+  private finalizeRound(room: ServerRoom, round: Round): void {
+    this.clearPhaseTimer(room);
+    const locked = round.lockedNeedlePosition ?? 50;
+    const mindReader = room.state.players.find((p) => p.id === round.mindReaderPlayerId)!;
+    const mrTeam = room.state.teams.find((t) => t.id === mindReader.teamId)!;
+
+    const doubleOrNothingActive = round.activeJokerCards.some(
+      (j) => j.teamId === mrTeam.id && j.cardId === 'double_or_nothing' && j.used,
+    );
+
+    const elapsedMs = Math.min(
+      Math.max(0, Date.now() - round.startedAt),
+      room.state.settings.roundTimeSeconds * 1000,
+    );
+
+    const score = computeRoundScore({
+      hiddenTarget: round.hiddenTarget,
+      lockedPosition: locked,
+      elapsedMs,
+      totalMs: room.state.settings.roundTimeSeconds * 1000,
+      doubleOrNothingActive,
+      streakBefore: mrTeam.streak,
+    });
+
+    const awards: ScoreAward[] = [{ teamId: mrTeam.id, points: score.totalPoints }];
+    const streakBonus: ScoreAward[] = score.streakBonus > 0 ? [{ teamId: mrTeam.id, points: score.streakBonus }] : [];
+
+    let opposingGuessCorrect: boolean | null = null;
+    if (round.opposingGuessSide !== null) {
+      opposingGuessCorrect =
+        (round.opposingGuessSide === 'left' && round.hiddenTarget < locked) ||
+        (round.opposingGuessSide === 'right' && round.hiddenTarget > locked);
+      if (opposingGuessCorrect) {
+        const oppTeam = room.state.teams.find((t) => t.id !== mrTeam.id)!;
+        awards.push({ teamId: oppTeam.id, points: 1 });
+      }
+    }
+
+    round.scoreAwarded = awards;
+    mrTeam.streak = score.streakAfter;
+    for (const award of awards) {
+      const team = room.state.teams.find((t) => t.id === award.teamId)!;
+      team.score += award.points;
+    }
+
+    room.state.status = 'reveal_phase';
+
+    const result: RoundResultPayload = {
+      hiddenTarget: round.hiddenTarget,
+      lockedNeedlePosition: locked,
+      scoreAwarded: awards,
+      spyPlayerId: round.spyPlayerId, // safe now — the round is over
+      opposingGuessCorrect,
+      timeDecayApplied: score.timeDecayApplied,
+      streakBonus,
+      ringLabel: score.ring,
+    };
+    this.io.to(room.state.roomCode).emit(EVENTS.ROUND_RESULT, result);
+    this.broadcastState(room);
+  }
+
+  private nextRound(socket: Socket): void {
+    const room = this.roomOf(socket);
+    if (!room) return this.error(socket, 'no_room', 'Bir odada değilsin.');
+    const player = this.playerOf(socket, room);
+    if (!player?.isHost) return this.error(socket, 'not_host', 'Sadece oda sahibi ilerletebilir.');
+    if (room.state.status !== 'reveal_phase') return this.error(socket, 'bad_phase', 'Tur henüz bitmedi.');
+
+    const current = room.state.currentRound!;
+    if (current.roundNumber >= room.state.totalRounds) {
+      room.state.roundHistory.push(current);
+      room.state.currentRound = null;
+      room.state.status = 'game_over';
+      this.broadcastState(room);
+      return;
+    }
+    this.startRound(room, current.roundNumber + 1);
+  }
+
+  private playAgain(socket: Socket): void {
+    const room = this.roomOf(socket);
+    if (!room) return this.error(socket, 'no_room', 'Bir odada değilsin.');
+    const player = this.playerOf(socket, room);
+    if (!player?.isHost) return this.error(socket, 'not_host', 'Sadece oda sahibi yeniden başlatabilir.');
+    if (room.state.status !== 'game_over') return this.error(socket, 'bad_phase', 'Oyun henüz bitmedi.');
+
+    this.clearPhaseTimer(room);
+    room.state.status = 'lobby';
+    room.state.currentRound = null;
+    room.state.roundHistory = [];
+    room.state.totalRounds = 0;
+    room.state.players = room.state.players.filter((p) => p.connected);
+    for (const team of room.state.teams) {
+      team.score = 0;
+      team.streak = 0;
+    }
+    room.deck = shuffle(CONCEPT_CARDS);
+    this.broadcastState(room);
+  }
+
+  private updateSettings(socket: Socket, payload: UpdateSettingsPayload): void {
+    const room = this.roomOf(socket);
+    if (!room) return this.error(socket, 'no_room', 'Bir odada değilsin.');
+    const player = this.playerOf(socket, room);
+    if (!player?.isHost) return this.error(socket, 'not_host', 'Ayarları sadece oda sahibi değiştirebilir.');
+    if (room.state.status !== 'lobby') return this.error(socket, 'bad_phase', 'Ayarlar sadece lobide değiştirilebilir.');
+
+    room.state.settings = this.sanitizeSettings(payload?.settings, room.state.settings);
+    this.broadcastState(room);
+  }
+
+  private skipRound(socket: Socket): void {
+    const room = this.roomOf(socket);
+    if (!room) return this.error(socket, 'no_room', 'Bir odada değilsin.');
+    const player = this.playerOf(socket, room);
+    if (!player?.isHost) return this.error(socket, 'not_host', 'Turu sadece oda sahibi atlayabilir.');
+    const status = room.state.status;
+    if (!room.state.currentRound || (status !== 'round_intro' && status !== 'clue_phase' && status !== 'guessing_phase'))
+      return this.error(socket, 'bad_phase', 'Şu anda atlanacak bir tur yok.');
+
+    this.doSkipRound(room, `${player.displayName} turu atladı.`);
+  }
+
+  /** Abandon the current round without scoring and move on (or end the game). */
+  private doSkipRound(room: ServerRoom, reason: string): void {
+    const round = room.state.currentRound;
+    if (!round) return;
+    this.clearPhaseTimer(room);
+    this.systemChat(room, `⏭️ ${reason} Puan verilmedi.`);
+
+    if (round.roundNumber >= room.state.totalRounds) {
+      room.state.roundHistory.push(round);
+      room.state.currentRound = null;
+      room.state.status = 'game_over';
+      this.broadcastState(room);
+      return;
+    }
+    this.startRound(room, round.roundNumber + 1);
+  }
+
+  // ---- jokers & chat ----
+
+  private useJokerCard(socket: Socket, payload: UseJokerCardPayload): void {
+    const room = this.roomOf(socket);
+    const round = room?.state.currentRound;
+    if (!room || !round || !room.state.settings.jokerCardsEnabled)
+      return this.error(socket, 'jokers_disabled', 'Joker kartları bu oyunda kapalı.');
+    if (
+      (room.state.status !== 'clue_phase' && room.state.status !== 'guessing_phase' && room.state.status !== 'round_intro') ||
+      round.lockedNeedlePosition !== null
+    )
+      return this.error(socket, 'bad_phase', 'Joker şu anda kullanılamaz.');
+
+    const player = this.playerOf(socket, room);
+    if (!player?.teamId) return this.error(socket, 'no_team', 'Bir takımda değilsin.');
+
+    const assignment = round.activeJokerCards.find((j) => j.teamId === player.teamId);
+    if (!assignment || assignment.cardId !== payload?.cardId)
+      return this.error(socket, 'no_such_card', 'Takımının elinde bu kart yok.');
+    if (assignment.used) return this.error(socket, 'card_used', 'Bu kart zaten kullanıldı.');
+
+    const mindReader = room.state.players.find((p) => p.id === round.mindReaderPlayerId)!;
+    const isMindReaderTeam = player.teamId === mindReader.teamId;
+    const cardDef = { double_clue: 'Çift İpucu', freeze: 'Dondur', double_or_nothing: 'Ya Hep Ya Hiç', spy_panic: 'Casus Paniği' }[assignment.cardId];
+
+    switch (assignment.cardId) {
+      case 'double_clue':
+        if (!isMindReaderTeam) return this.error(socket, 'wrong_team', 'Çift İpucu sadece Akıl Okuyucu’nun takımı için.');
+        round.maxClues = 2;
+        break;
+      case 'double_or_nothing':
+        if (!isMindReaderTeam) return this.error(socket, 'wrong_team', 'Ya Hep Ya Hiç sadece Akıl Okuyucu’nun takımı için.');
+        break;
+      case 'spy_panic':
+        if (!isMindReaderTeam) return this.error(socket, 'wrong_team', 'Casus Paniği sadece Akıl Okuyucu’nun takımı için.');
+        round.spyPlayerId = null; // neutralized — reveal will show no spy
+        break;
+      case 'freeze': {
+        if (isMindReaderTeam) return this.error(socket, 'wrong_team', 'Dondur sadece rakip takım için.');
+        if (room.state.status !== 'guessing_phase' || !round.deadlineAt)
+          return this.error(socket, 'bad_phase', 'Dondur sadece tahmin aşamasında kullanılabilir.');
+        round.deadlineAt = Math.max(Date.now() + 3000, round.deadlineAt - FREEZE_SECONDS * 1000);
+        this.armAutoLock(room, round);
+        break;
+      }
+    }
+
+    assignment.used = true;
+    this.systemChat(room, `${player.displayName}, takımının jokerini oynadı: ${cardDef}!`);
+    this.broadcastState(room);
+  }
+
+  private sendChat(socket: Socket, payload: SendChatMessagePayload): void {
+    const room = this.roomOf(socket);
+    const player = room && this.playerOf(socket, room);
+    if (!room || !player) return;
+    const message = (payload?.message ?? '').trim().slice(0, GAME_LIMITS.maxChatLength);
+    if (!message) return;
+    const out: ChatMessageReceivedPayload = {
+      playerId: player.id,
+      displayName: player.displayName,
+      message,
+      timestamp: Date.now(),
+    };
+    this.io.to(room.state.roomCode).emit(EVENTS.CHAT_MESSAGE_RECEIVED, out);
+  }
+
+  // ---- disconnect handling ----
+
+  private onDisconnect(socket: Socket): void {
+    const room = this.roomOf(socket);
+    if (!room) return;
+    const player = this.playerOf(socket, room);
+    if (!player || room.sockets.get(player.id) !== socket.id) return;
+
+    room.sockets.delete(player.id);
+    if (room.state.status === 'lobby') {
+      room.state.players = room.state.players.filter((p) => p.id !== player.id);
+    } else {
+      player.connected = false;
+    }
+
+    if (room.sockets.size === 0) {
+      // nobody left — free the room after a grace period
+      room.cleanupTimer = setTimeout(() => {
+        this.clearPhaseTimer(room);
+        this.rooms.delete(room.state.roomCode);
+      }, EMPTY_ROOM_TTL_MS);
+    } else {
+      this.broadcastState(room);
+    }
+  }
+}

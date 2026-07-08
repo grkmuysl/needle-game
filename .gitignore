@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+.vite/
+*.log
+.DS_Store
+
+# React Native
+apps/mobile-host/android/app/build/
+apps/mobile-host/android/.gradle/
+apps/mobile-host/ios/Pods/
+apps/mobile-host/ios/build/

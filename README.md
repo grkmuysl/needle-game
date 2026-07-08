@@ -1,0 +1,94 @@
+# 🎯 The Needle — Wavelength Tarzı Sosyal Parti Oyunu
+
+0–100'lük bir kadran, iki zıt kavram, tek ipucu — ve grubun içinde gizli bir **casus**.
+Monorepo: paylaşılan tipler + Socket.IO sunucusu + web misafir uygulaması + React Native host uygulaması.
+
+## Yapı
+
+```
+/fable_project
+  /apps
+    /mobile-host   <- React Native CLI host uygulaması (oda kuran kişi)
+    /web-guest     <- React (Vite) web misafir uygulaması (kurulum gerektirmez)
+    /server        <- Node.js + TypeScript + Socket.IO backend (in-memory state)
+  /packages
+    /shared-types  <- Ortak tipler, event sözleşmesi, puanlama sabitleri, konsept kartları
+```
+
+## Hızlı Başlangıç (yerel geliştirme)
+
+```bash
+npm install               # kök dizinde (workspaces: shared + server + web)
+
+npm run dev:server        # Socket.IO sunucusu -> http://localhost:3001
+npm run dev:web           # Web misafir uygulaması -> http://localhost:5173
+```
+
+Aynı Wi-Fi'daki telefonlar `http://<makine-IP>:5173` üzerinden katılabilir
+(`vite --host` zaten LAN'a açıyor; web istemcisi sunucuyu otomatik olarak
+`http://<aynı-host>:3001` adresinde arar, istersen `VITE_SERVER_URL` ile değiştir).
+
+> Web uygulamasındaki **"Oda Kur"** sekmesi geliştirme kolaylığıdır — üründe oda
+> kurma rolü mobil host uygulamasınındır (Jackbox modeli, spec §3.1).
+
+## Testler
+
+```bash
+npm run test:flow    # sunucuyu ayağa kaldırır, 4 istemciyle tam bir oyun oynar:
+                     # oda kurma/katılma, lobi ayar düzenleme, tur akışı, puanlama,
+                     # casus ataması, tur atlama / ipucu zaman aşımı,
+                     # ve §6 güvenlik denetimi (hiddenTarget/spyPlayerId sızıntısı yok)
+npm run typecheck    # server + web tip kontrolü
+```
+
+Elle test için: `apps/server/test/bots.ts` iki otomatik misafir bot bağlar —
+`cd apps/server && npx tsx test/bots.ts <ODAKODU>`.
+
+## Mobil Host Uygulaması (React Native CLI)
+
+`apps/mobile-host` tüm uygulama kaynak kodunu içerir (native `android/`–`ios/`
+klasörleri repoya dahil değildir). Native projeyi bir kez üretmek için:
+
+```bash
+# 1) Geçici bir dizinde RN CLI şablonu oluştur (isim aynı olmalı: NeedleHost)
+npx @react-native-community/cli@latest init NeedleHost --version 0.74.5
+
+# 2) Oluşan projeden SADECE android/ ve ios/ klasörlerini apps/mobile-host/ altına kopyala
+
+# 3) Bağımlılıkları kur ve çalıştır
+cd apps/mobile-host
+npm install
+npm run android        # veya: npm run ios (macOS)
+```
+
+- Android emülatöründe sunucuya `10.0.2.2:3001` üzerinden bağlanır (hazır ayarlı).
+- Gerçek cihazda `src/config.ts` içindeki `SERVER_URL`'i makinenin LAN IP'siyle değiştir.
+
+## Dağıtım Notları
+
+- Sunucu uzun ömürlü WebSocket bağlantısı gerektirir → Railway/Fly.io uygundur
+  (serverless olmaz, spec §3.3). `PORT` env değişkenini okur.
+- MVP kalıcılığı in-memory'dir (`Map<roomCode, RoomState>`); veritabanı yoktur.
+- Üretimden önce `apps/server/src/index.ts` içindeki CORS `origin: '*'` ayarını
+  gerçek web-guest origin'iyle daralt.
+
+## Oyun Kuralları (özet)
+
+- **Akıl Okuyucu** gizli hedefi görür, tek kelimelik ipucu verir; diğer herkes
+  ortak ibreyi sürükleyip kilitler. Halka puanlaması: ±2 → 4p, ±6 → 2p, ±12 → 1p.
+- Kilitten önce **rakip takım** hedef ibrenin solunda mı sağında mı diye bonus
+  tahmin yapar (+1).
+- Sürenin %75'i geçince maksimum puan İç Halka değerine düşer (zaman baskısı).
+- Tahminciler arasında gizli bir **Casus** olabilir (ayarlardan açılıp kapanır).
+- Tur başında takımlar **joker çarkından** kart kazanır: Çift İpucu, Dondur,
+  Ya Hep Ya Hiç, Casus Paniği (ayarlardan açılıp kapanır).
+- Ardışık isabetler (Bullseye/İç Halka) seri bonusu üretir; tam ıskalamak seriyi sıfırlar.
+- Herkes bir kez Akıl Okuyucu olunca oyun biter.
+- Oyuncular katılırken emoji avatar seçer; host ayarları lobide de değiştirebilir.
+- Host takılan bir turu atlayabilir ("Turu Atla"); ipucu 90 sn içinde gelmezse tur
+  otomatik atlanır — puan verilmez.
+
+## MVP Kapsamı Dışında (spec gereği)
+
+Sesli sohbet/WebRTC, veritabanı/hesaplar, tahmin-değiştirme takibi (ürün sahibi
+tarafından açıkça reddedildi), ödeme/ekonomi sistemleri.

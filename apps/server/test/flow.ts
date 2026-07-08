@@ -1,0 +1,277 @@
+/**
+ * End-to-end flow test: boots the real server, connects 1 host + 3 guests,
+ * plays a full round and asserts the §6 security boundary — hiddenTarget and
+ * spyPlayerId must never reach a non-Mind-Reader socket before the reveal.
+ *
+ * Run: npm run test:flow -w @needle/server
+ */
+import './env'; // must stay first — see env.ts
+import { io as connect, type Socket } from 'socket.io-client';
+import {
+  EVENTS,
+  DEFAULT_SETTINGS,
+  computeRoundScore,
+  type ClientRoomState,
+  type RoundResultPayload,
+} from '@needle/shared';
+import { createApp } from '../src/index';
+
+let failures = 0;
+function assert(cond: unknown, label: string): void {
+  if (cond) {
+    console.log(`  ✅ ${label}`);
+  } else {
+    failures++;
+    console.error(`  ❌ ${label}`);
+  }
+}
+
+interface TestClient {
+  name: string;
+  socket: Socket;
+  playerId: string;
+  hiddenTarget: number | null;
+  role: string | null;
+  revealSeen: boolean;
+  leaks: string[];
+}
+
+function watchForLeaks(client: TestClient): void {
+  client.socket.onAny((event: string, payload: unknown) => {
+    if (event === EVENTS.YOUR_HIDDEN_TARGET) return; // private target delivery (only the MR should ever get this)
+    if (event === EVENTS.ROUND_RESULT) {
+      client.revealSeen = true;
+      return; // reveal is public by design
+    }
+    if (client.revealSeen) return; // post-reveal states may echo history? (they must not either, still check)
+    const json = JSON.stringify(payload ?? {});
+    if (json.includes('"hiddenTarget"')) client.leaks.push(`${event}: hiddenTarget`);
+    if (json.includes('"spyPlayerId"')) client.leaks.push(`${event}: spyPlayerId`);
+  });
+}
+
+function once<T>(socket: Socket, event: string, timeoutMs = 8000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`timeout waiting for ${event}`)), timeoutMs);
+    socket.once(event, (payload: T) => {
+      clearTimeout(t);
+      resolve(payload);
+    });
+  });
+}
+
+function waitForStatus(socket: Socket, status: string, timeoutMs = 8000): Promise<ClientRoomState> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`timeout waiting for status=${status}`)), timeoutMs);
+    const handler = ({ roomState }: { roomState: ClientRoomState }) => {
+      if (roomState.status === status) {
+        clearTimeout(t);
+        socket.off(EVENTS.ROOM_STATE_UPDATE, handler);
+        resolve(roomState);
+      }
+    };
+    socket.on(EVENTS.ROOM_STATE_UPDATE, handler);
+  });
+}
+
+async function main(): Promise<void> {
+  const { httpServer, io } = createApp();
+  await new Promise<void>((r) => httpServer.listen(0, r));
+  const port = (httpServer.address() as { port: number }).port;
+  const url = `http://localhost:${port}`;
+  console.log(`server up on ${url}\n`);
+
+  const mk = (name: string): TestClient => ({
+    name,
+    socket: connect(url, { transports: ['websocket'] }),
+    playerId: '',
+    hiddenTarget: null,
+    role: null,
+    revealSeen: false,
+    leaks: [],
+  });
+
+  const host = mk('Host');
+  const guests = [mk('Ayşe'), mk('Mehmet'), mk('Zeynep')];
+  const all = [host, ...guests];
+  all.forEach(watchForLeaks);
+  all.forEach((c) => {
+    c.socket.on(EVENTS.YOUR_HIDDEN_TARGET, ({ hiddenTarget }: { hiddenTarget: number }) => (c.hiddenTarget = hiddenTarget));
+    c.socket.on(EVENTS.YOUR_ROLE, ({ role }: { role: string }) => (c.role = role));
+  });
+
+  console.log('— Room creation & joining —');
+  const createdP = once<{ roomCode: string; playerId: string; roomState: ClientRoomState }>(host.socket, EVENTS.ROOM_CREATED);
+  host.socket.emit(EVENTS.CREATE_ROOM, { hostDisplayName: 'Host', settings: { ...DEFAULT_SETTINGS }, avatar: '🦄' });
+  const created = await createdP;
+  host.playerId = created.playerId;
+  assert(/^[A-Z0-9]{4}$/.test(created.roomCode), `room code generated: ${created.roomCode}`);
+  assert(created.roomState.status === 'lobby', 'room starts in lobby');
+  assert(created.roomState.players[0].avatar === '🦄', 'chosen avatar honored');
+
+  for (const g of guests) {
+    const joinedP = once<{ playerId: string; roomState: ClientRoomState }>(g.socket, EVENTS.ROOM_JOINED);
+    g.socket.emit(EVENTS.JOIN_ROOM, { roomCode: created.roomCode, displayName: g.name });
+    const joined = await joinedP;
+    g.playerId = joined.playerId;
+  }
+  console.log('  all guests joined');
+
+  // invalid room code should error
+  const errP = once<{ code: string }>(guests[0].socket, EVENTS.ERROR);
+  guests[0].socket.emit(EVENTS.JOIN_ROOM, { roomCode: 'XXXX', displayName: 'Hacker' });
+  assert((await errP).code === 'room_not_found', 'joining a bad code errors');
+
+  console.log('\n— Lobby settings update —');
+  const settingsP = once<{ roomState: ClientRoomState }>(guests[0].socket, EVENTS.ROOM_STATE_UPDATE);
+  host.socket.emit(EVENTS.UPDATE_SETTINGS, { roomCode: created.roomCode, settings: { roundTimeSeconds: 45 } });
+  assert((await settingsP).roomState.settings.roundTimeSeconds === 45, 'host can edit settings in the lobby');
+
+  const settingsErrP = once<{ code: string }>(guests[0].socket, EVENTS.ERROR);
+  guests[0].socket.emit(EVENTS.UPDATE_SETTINGS, { roomCode: created.roomCode, settings: { spyRoleEnabled: false } });
+  assert((await settingsErrP).code === 'not_host', 'non-host cannot edit settings');
+
+  const settingsBackP = once<{ roomState: ClientRoomState }>(guests[0].socket, EVENTS.ROOM_STATE_UPDATE);
+  host.socket.emit(EVENTS.UPDATE_SETTINGS, {
+    roomCode: created.roomCode,
+    settings: { roundTimeSeconds: DEFAULT_SETTINGS.roundTimeSeconds },
+  });
+  await settingsBackP;
+
+  console.log('\n— Game start & round intro —');
+  const roundStartedP = once<{ mindReaderPlayerId: string; roundNumber: number }>(host.socket, EVENTS.ROUND_STARTED);
+  host.socket.emit(EVENTS.START_GAME, {});
+  const roundStarted = await roundStartedP;
+  assert(roundStarted.roundNumber === 1, 'round 1 started');
+
+  const mr = all.find((c) => c.playerId === roundStarted.mindReaderPlayerId)!;
+  const guessers = all.filter((c) => c !== mr);
+  console.log(`  mind reader: ${mr.name}`);
+
+  const cluePhase = await waitForStatus(host.socket, 'clue_phase');
+  assert(cluePhase.currentRound !== null, 'clue phase reached');
+  assert(typeof mr.hiddenTarget === 'number', `mind reader received hidden target (${mr.hiddenTarget})`);
+  assert(guessers.every((g) => g.hiddenTarget === null), 'no guesser received the hidden target');
+  const spies = guessers.filter((g) => g.role === 'spy');
+  assert(spies.length === 1, `exactly one spy among guessers (${spies[0]?.name})`);
+  assert(mr.role === null, 'mind reader got no guesser role');
+  const jokers = cluePhase.currentRound!.activeJokerCards;
+  assert(jokers.length === 2, 'both teams received a joker card');
+
+  console.log('\n— Clue, needle, lock —');
+  const clueP = once<{ clueText: string }>(guessers[0].socket, EVENTS.CLUE_REVEALED);
+  mr.socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: created.roomCode, clueText: 'çılgın' });
+  assert((await clueP).clueText === 'çılgın', 'clue broadcast to guessers');
+
+  // a non-MR player may not submit a clue
+  const clueErrP = once<{ code: string }>(guessers[0].socket, EVENTS.ERROR);
+  guessers[0].socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: created.roomCode, clueText: 'hile' });
+  assert((await clueErrP).code === 'not_mind_reader', 'non-mind-reader cannot submit a clue');
+
+  const target = mr.hiddenTarget!;
+  const lockPos = Math.min(100, target + 4); // aim for the inner ring deterministically
+  const movedP = once<{ newPosition: number }>(guessers[1].socket, EVENTS.NEEDLE_MOVED);
+  guessers[0].socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: created.roomCode, newPosition: lockPos });
+  assert((await movedP).newPosition === lockPos, 'needle move broadcast live');
+
+  const state = await new Promise<ClientRoomState>((resolve) => {
+    guessers[0].socket.emit(EVENTS.LOCK_NEEDLE, {});
+    guessers[0].socket.once(EVENTS.ROOM_STATE_UPDATE, ({ roomState }: { roomState: ClientRoomState }) => resolve(roomState));
+  });
+  assert(state.currentRound?.lockedNeedlePosition === lockPos, 'needle locked at chosen position');
+
+  console.log('\n— Opposing bonus guess & reveal —');
+  const mrTeamId = state.players.find((p) => p.id === mr.playerId)!.teamId;
+  const opposer = all.find((c) => state.players.find((p) => p.id === c.playerId)!.teamId !== mrTeamId)!;
+  const resultP = once<RoundResultPayload>(host.socket, EVENTS.ROUND_RESULT);
+  opposer.socket.emit(EVENTS.SUBMIT_OPPOSING_GUESS, { roomCode: created.roomCode, side: 'left' });
+  const result = await resultP;
+
+  assert(result.hiddenTarget === target, 'reveal shows the true hidden target');
+  const expected = computeRoundScore({
+    hiddenTarget: target,
+    lockedPosition: lockPos,
+    elapsedMs: 0,
+    totalMs: DEFAULT_SETTINGS.roundTimeSeconds * 1000,
+    doubleOrNothingActive: false,
+    streakBefore: 0,
+  });
+  const mrAward = result.scoreAwarded.find((a) => a.teamId === mrTeamId);
+  assert(mrAward?.points === expected.totalPoints, `ring scoring correct (${result.ringLabel} → ${mrAward?.points} pts)`);
+  const expectCorrect = target < lockPos;
+  assert(result.opposingGuessCorrect === expectCorrect, `opposing 'left' guess evaluated (${result.opposingGuessCorrect})`);
+  assert(result.spyPlayerId === spies[0].playerId, 'spy identity revealed only at reveal');
+
+  console.log('\n— Round rotation to game over —');
+  let round = 1;
+  const totalRounds = state.totalRounds;
+  while (round < totalRounds) {
+    const nextP = once<{ mindReaderPlayerId: string; roundNumber: number }>(host.socket, EVENTS.ROUND_STARTED);
+    host.socket.emit(EVENTS.NEXT_ROUND, {});
+    const next = await nextP;
+    round = next.roundNumber;
+    const nextMr = all.find((c) => c.playerId === next.mindReaderPlayerId)!;
+    await waitForStatus(host.socket, 'clue_phase');
+    nextMr.socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: created.roomCode, clueText: `tur${round}` });
+    const someGuesser = all.find((c) => c !== nextMr)!;
+    await new Promise((r) => setTimeout(r, 100));
+    someGuesser.socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: created.roomCode, newPosition: 50 });
+    await new Promise((r) => setTimeout(r, 100));
+    someGuesser.socket.emit(EVENTS.LOCK_NEEDLE, {});
+    await once(host.socket, EVENTS.ROUND_RESULT, 30_000);
+  }
+  const overP = waitForStatus(host.socket, 'game_over');
+  host.socket.emit(EVENTS.NEXT_ROUND, {});
+  const over = await overP;
+  assert(over.status === 'game_over', `game over after ${totalRounds} rounds (everyone was mind reader once)`);
+  assert(over.roundHistory.length === totalRounds, 'round history complete');
+
+  console.log('\n— Skip round & clue timeout —');
+  const h2 = mk('Kaptan');
+  const s1 = mk('Can');
+  const s2 = mk('Elif');
+  const created2P = once<{ roomCode: string }>(h2.socket, EVENTS.ROOM_CREATED);
+  h2.socket.emit(EVENTS.CREATE_ROOM, { hostDisplayName: 'Kaptan', settings: { ...DEFAULT_SETTINGS } });
+  const room2 = await created2P;
+  for (const g of [s1, s2]) {
+    const jp = once(g.socket, EVENTS.ROOM_JOINED);
+    g.socket.emit(EVENTS.JOIN_ROOM, { roomCode: room2.roomCode, displayName: g.name });
+    await jp;
+  }
+  const skipRound1P = once<{ roundNumber: number }>(h2.socket, EVENTS.ROUND_STARTED);
+  h2.socket.emit(EVENTS.START_GAME, {});
+  assert((await skipRound1P).roundNumber === 1, 'skip-test game started');
+
+  const skipErrP = once<{ code: string }>(s1.socket, EVENTS.ERROR);
+  s1.socket.emit(EVENTS.SKIP_ROUND, { roomCode: room2.roomCode });
+  assert((await skipErrP).code === 'not_host', 'non-host cannot skip a round');
+
+  const skipRound2P = once<{ roundNumber: number }>(h2.socket, EVENTS.ROUND_STARTED);
+  h2.socket.emit(EVENTS.SKIP_ROUND, { roomCode: room2.roomCode });
+  assert((await skipRound2P).roundNumber === 2, 'host skip advances to the next round without scoring');
+
+  // nobody submits a clue in round 2 → the clue timeout must auto-skip to round 3
+  const skipRound3P = once<{ roundNumber: number }>(h2.socket, EVENTS.ROUND_STARTED, 5000);
+  assert((await skipRound3P).roundNumber === 3, 'stalled clue phase auto-skips after the timeout');
+
+  [h2, s1, s2].forEach((c) => c.socket.disconnect());
+
+  console.log('\n— Security audit (§6) —');
+  for (const c of all) {
+    const isEverMr = true; // everyone was MR once; leaks list only collects pre-reveal broadcast leaks
+    void isEverMr;
+    assert(c.leaks.length === 0, `${c.name}: no hiddenTarget/spyPlayerId leaked in broadcasts${c.leaks.length ? ` → ${c.leaks.join(', ')}` : ''}`);
+  }
+
+  all.forEach((c) => c.socket.disconnect());
+  io.close();
+  httpServer.close();
+
+  console.log(failures === 0 ? '\n🎉 ALL CHECKS PASSED' : `\n💥 ${failures} CHECK(S) FAILED`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((err) => {
+  console.error('\n💥 flow test crashed:', err);
+  process.exit(1);
+});

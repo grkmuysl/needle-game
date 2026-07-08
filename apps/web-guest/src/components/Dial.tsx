@@ -1,0 +1,86 @@
+import { useCallback, useRef } from 'react';
+import { SCORING_RINGS } from '@needle/shared';
+
+interface DialProps {
+  value: number;
+  leftLabel: string;
+  rightLabel: string;
+  onChange?: (v: number) => void;
+  disabled?: boolean;
+  locked?: boolean;
+  /** Mind Reader / reveal: show the hidden target zone rings */
+  target?: number | null;
+  showValue?: boolean;
+}
+
+export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked, target, showValue = true }: DialProps) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+
+  const posFromEvent = useCallback((clientX: number): number => {
+    const rect = trackRef.current!.getBoundingClientRect();
+    const ratio = (clientX - rect.left) / rect.width;
+    return Math.round(Math.min(100, Math.max(0, ratio * 100)));
+  }, []);
+
+  const handlePointer = useCallback(
+    (e: React.PointerEvent) => {
+      if (disabled || !onChange) return;
+      if (e.type === 'pointerdown') {
+        dragging.current = true;
+        (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+      }
+      if (e.type === 'pointerup' || e.type === 'pointercancel') {
+        dragging.current = false;
+        return;
+      }
+      if (e.type === 'pointermove' && !dragging.current) return;
+      onChange(posFromEvent(e.clientX));
+    },
+    [disabled, onChange, posFromEvent],
+  );
+
+  const zone = (dist: number) => ({
+    left: `${Math.max(0, (target ?? 0) - dist)}%`,
+    width: `${Math.min(100, (target ?? 0) + dist) - Math.max(0, (target ?? 0) - dist)}%`,
+  });
+
+  return (
+    <div className="dial-wrap">
+      <div className="concept">
+        <div className="pole left">
+          <span>
+            <span className="num">0</span>
+            {leftLabel}
+          </span>
+        </div>
+        <div className="pole right">
+          <span>
+            <span className="num">100</span>
+            {rightLabel}
+          </span>
+        </div>
+      </div>
+      <div style={{ height: 26 }} />
+      <div
+        ref={trackRef}
+        className={`dial-track${disabled ? ' disabled' : ''}`}
+        onPointerDown={handlePointer}
+        onPointerMove={handlePointer}
+        onPointerUp={handlePointer}
+        onPointerCancel={handlePointer}
+      >
+        {target != null && (
+          <>
+            <div className="target-zone outer" style={zone(SCORING_RINGS.outer.maxDistance)} />
+            <div className="target-zone inner" style={zone(SCORING_RINGS.inner.maxDistance)} />
+            <div className="target-zone bullseye" style={zone(SCORING_RINGS.bullseye.maxDistance)} />
+            <div className="target-tick" style={{ left: `${target}%` }} />
+          </>
+        )}
+        <div className={`dial-needle${locked ? ' locked' : ''}`} style={{ left: `${value}%` }} />
+      </div>
+      {showValue && <div className="dial-value">{value}</div>}
+    </div>
+  );
+}
