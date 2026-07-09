@@ -12,7 +12,10 @@ import {
 } from '@needle/shared';
 
 export const SERVER_URL =
-  (import.meta.env.VITE_SERVER_URL as string | undefined) ?? `http://${window.location.hostname}:3001`;
+  (import.meta.env.VITE_SERVER_URL as string | undefined) ??
+  (import.meta.env.DEV
+    ? `http://${window.location.hostname}:3001` // dev: Vite on 5173, game server on 3001
+    : window.location.origin); // production: the server serves this page itself
 
 export interface GameClient {
   connected: boolean;

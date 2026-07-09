@@ -64,13 +64,20 @@ npm run android        # veya: npm run ios (macOS)
 - Android emülatöründe sunucuya `10.0.2.2:3001` üzerinden bağlanır (hazır ayarlı).
 - Gerçek cihazda `src/config.ts` içindeki `SERVER_URL`'i makinenin LAN IP'siyle değiştir.
 
-## Dağıtım Notları
+## Dağıtım (Railway — canlı)
 
-- Sunucu uzun ömürlü WebSocket bağlantısı gerektirir → Railway/Fly.io uygundur
-  (serverless olmaz, spec §3.3). `PORT` env değişkenini okur.
-- MVP kalıcılığı in-memory'dir (`Map<roomCode, RoomState>`); veritabanı yoktur.
-- Üretimden önce `apps/server/src/index.ts` içindeki CORS `origin: '*'` ayarını
-  gerçek web-guest origin'iyle daralt.
+Oyun tek servis olarak Railway'de yayında: **https://needle-game-production.up.railway.app**
+
+- Express sunucusu hem Socket.IO'yu hem de derlenmiş web misafir uygulamasını
+  aynı origin'den servis eder (kök [Dockerfile](Dockerfile)); misafirler doğrudan
+  bu adresi tarayıcıda açar.
+- Yeniden deploy: `railway up --service needle-game --detach` (repo kökünden).
+- Mobil uygulama `apps/mobile-host/src/config.ts` içindeki `PRODUCTION_SERVER_URL`
+  üzerinden prod sunucuya bağlanır; `null` yapılırsa yerel geliştirme adreslerine döner.
+- Sunucu `PORT` env değişkenini okur; ayrı web hostu kullanılacaksa izinli
+  origin'ler `CORS_ORIGIN` (virgülle ayrık) ile daraltılabilir.
+- MVP kalıcılığı in-memory'dir (`Map<roomCode, RoomState>`); veritabanı yoktur —
+  deploy/yeniden başlatma aktif odaları sıfırlar.
 
 ## Oyun Kuralları (özet)
 
