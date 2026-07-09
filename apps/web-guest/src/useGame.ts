@@ -43,8 +43,25 @@ export interface GameClient {
   };
 }
 
+const SESSION_KEY = 'needle_session';
+
+interface StoredSession {
+  roomCode: string;
+  playerId: string;
+}
+
+function loadSession(): StoredSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    return raw ? (JSON.parse(raw) as StoredSession) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useGame(): GameClient {
   const socketRef = useRef<Socket | null>(null);
+  const sessionRef = useRef<StoredSession | null>(loadSession());
   const [connected, setConnected] = useState(false);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [room, setRoom] = useState<ClientRoomState | null>(null);
@@ -60,14 +77,39 @@ export function useGame(): GameClient {
     const socket = io(SERVER_URL, { transports: ['websocket', 'polling'] });
     socketRef.current = socket;
 
-    socket.on('connect', () => setConnected(true));
+    const saveSession = (roomCode: string, playerId: string) => {
+      sessionRef.current = { roomCode, playerId };
+      try {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(sessionRef.current));
+      } catch {
+        /* storage unavailable — in-memory session still covers socket drops */
+      }
+    };
+    const clearSession = () => {
+      sessionRef.current = null;
+      try {
+        sessionStorage.removeItem(SESSION_KEY);
+      } catch {
+        /* ignore */
+      }
+    };
+
+    socket.on('connect', () => {
+      setConnected(true);
+      // fresh socket (page refresh or transport drop): reclaim our seat if we had one
+      if (sessionRef.current) {
+        socket.emit(EVENTS.REJOIN_ROOM, sessionRef.current);
+      }
+    });
     socket.on('disconnect', () => setConnected(false));
 
-    socket.on(EVENTS.ROOM_CREATED, ({ playerId, roomState }) => {
+    socket.on(EVENTS.ROOM_CREATED, ({ roomCode, playerId, roomState }) => {
+      saveSession(roomCode, playerId);
       setPlayerId(playerId);
       setRoom(roomState);
     });
-    socket.on(EVENTS.ROOM_JOINED, ({ playerId, roomState }) => {
+    socket.on(EVENTS.ROOM_JOINED, ({ roomCode, playerId, roomState }) => {
+      saveSession(roomCode, playerId);
       setPlayerId(playerId);
       setRoom(roomState);
     });
@@ -93,7 +135,10 @@ export function useGame(): GameClient {
     socket.on(EVENTS.CHAT_MESSAGE_RECEIVED, (msg: ChatMessageReceivedPayload) =>
       setChat((prev) => [...prev.slice(-99), msg]),
     );
-    socket.on(EVENTS.ERROR, ({ message }: { message: string }) => {
+    socket.on(EVENTS.ERROR, ({ code, message }: { code: string; message: string }) => {
+      if (code === 'room_not_found' || code === 'player_not_found') {
+        clearSession(); // stale rejoin session — don't retry it on every reconnect
+      }
       setError(message);
       setTimeout(() => setError(null), 4000);
     });

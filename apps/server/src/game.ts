@@ -16,6 +16,7 @@ import {
   type JoinRoomPayload,
   type JokerCardId,
   type Player,
+  type RejoinRoomPayload,
   type RoomSettings,
   type RoomState,
   type Round,
@@ -37,6 +38,8 @@ const OPPOSING_GUESS_TIMEOUT_MS = Number(process.env.NEEDLE_OPPOSING_GUESS_MS) |
 // a Mind Reader who never submits a clue must not stall the game forever
 const CLUE_TIMEOUT_MS = Number(process.env.NEEDLE_CLUE_TIMEOUT_MS) || 90_000;
 const EMPTY_ROOM_TTL_MS = 5 * 60_000;
+// lobby drops keep the seat briefly so a page refresh can reclaim it
+const LOBBY_GRACE_MS = Number(process.env.NEEDLE_LOBBY_GRACE_MS) || 30_000;
 
 interface ServerRoom {
   state: RoomState;
@@ -84,6 +87,7 @@ export class GameServer {
   attach(socket: Socket): void {
     socket.on(EVENTS.CREATE_ROOM, (p: CreateRoomPayload) => this.guard(socket, () => this.createRoom(socket, p)));
     socket.on(EVENTS.JOIN_ROOM, (p: JoinRoomPayload) => this.guard(socket, () => this.joinRoom(socket, p)));
+    socket.on(EVENTS.REJOIN_ROOM, (p: RejoinRoomPayload) => this.guard(socket, () => this.rejoinRoom(socket, p)));
     socket.on(EVENTS.START_GAME, () => this.guard(socket, () => this.startGame(socket)));
     socket.on(EVENTS.SUBMIT_CLUE, (p: SubmitCluePayload) => this.guard(socket, () => this.submitClue(socket, p)));
     socket.on(EVENTS.MOVE_NEEDLE, (p: MoveNeedlePayload) => this.guard(socket, () => this.moveNeedle(socket, p)));
@@ -269,6 +273,45 @@ export class GameServer {
     socket.join(roomCode);
 
     socket.emit(EVENTS.ROOM_JOINED, { roomCode, playerId: player.id, roomState: sanitizeState(room.state) });
+    this.broadcastState(room);
+  }
+
+  /** Reattach a dropped player's new socket to their existing seat mid-game. */
+  private rejoinRoom(socket: Socket, payload: RejoinRoomPayload): void {
+    const roomCode = (payload?.roomCode ?? '').trim().toUpperCase();
+    const room = this.rooms.get(roomCode);
+    if (!room) return this.error(socket, 'room_not_found', 'Oda artık mevcut değil.');
+
+    const player = room.state.players.find((p) => p.id === payload?.playerId);
+    if (!player) return this.error(socket, 'player_not_found', 'Bu odada böyle bir oyuncu yok.');
+
+    // replace any stale socket still mapped to this player (e.g. zombie connection)
+    const oldSid = room.sockets.get(player.id);
+    if (oldSid && oldSid !== socket.id) {
+      this.io.sockets.sockets.get(oldSid)?.disconnect(true);
+    }
+    room.sockets.set(player.id, socket.id);
+    player.connected = true;
+    if (room.cleanupTimer) {
+      clearTimeout(room.cleanupTimer);
+      room.cleanupTimer = null;
+    }
+
+    socket.data.roomCode = roomCode;
+    socket.data.playerId = player.id;
+    socket.join(roomCode);
+
+    socket.emit(EVENTS.ROOM_JOINED, { roomCode, playerId: player.id, roomState: sanitizeState(room.state) });
+
+    // re-deliver the private per-round payloads the fresh socket missed (§6-safe: targeted only)
+    const round = room.state.currentRound;
+    if (round && room.state.status !== 'reveal_phase' && room.state.status !== 'game_over') {
+      if (player.id === round.mindReaderPlayerId) {
+        socket.emit(EVENTS.YOUR_HIDDEN_TARGET, { hiddenTarget: round.hiddenTarget });
+      } else {
+        socket.emit(EVENTS.YOUR_ROLE, { role: player.id === round.spyPlayerId ? 'spy' : 'player' });
+      }
+    }
     this.broadcastState(room);
   }
 
@@ -726,10 +769,20 @@ export class GameServer {
     if (!player || room.sockets.get(player.id) !== socket.id) return;
 
     room.sockets.delete(player.id);
+    player.connected = false;
     if (room.state.status === 'lobby') {
-      room.state.players = room.state.players.filter((p) => p.id !== player.id);
-    } else {
-      player.connected = false;
+      // free the lobby seat only if the player doesn't come back within the grace window
+      setTimeout(() => {
+        if (
+          this.rooms.get(room.state.roomCode) === room &&
+          room.state.status === 'lobby' &&
+          !player.connected &&
+          room.state.players.includes(player)
+        ) {
+          room.state.players = room.state.players.filter((p) => p.id !== player.id);
+          this.broadcastState(room);
+        }
+      }, LOBBY_GRACE_MS);
     }
 
     if (room.sockets.size === 0) {

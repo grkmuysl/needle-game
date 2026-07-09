@@ -43,6 +43,8 @@ export interface GameClient {
 
 export function useGame(): GameClient {
   const socketRef = useRef<Socket | null>(null);
+  // in-memory session: reclaims the seat after transient socket drops (screen lock, network blip)
+  const sessionRef = useRef<{ roomCode: string; playerId: string } | null>(null);
   const [connected, setConnected] = useState(false);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [room, setRoom] = useState<ClientRoomState | null>(null);
@@ -58,13 +60,20 @@ export function useGame(): GameClient {
     const socket = io(SERVER_URL, { transports: ['websocket'] });
     socketRef.current = socket;
 
-    socket.on('connect', () => setConnected(true));
+    socket.on('connect', () => {
+      setConnected(true);
+      if (sessionRef.current) {
+        socket.emit(EVENTS.REJOIN_ROOM, sessionRef.current);
+      }
+    });
     socket.on('disconnect', () => setConnected(false));
-    socket.on(EVENTS.ROOM_CREATED, ({ playerId: id, roomState }) => {
+    socket.on(EVENTS.ROOM_CREATED, ({ roomCode, playerId: id, roomState }) => {
+      sessionRef.current = { roomCode, playerId: id };
       setPlayerId(id);
       setRoom(roomState);
     });
-    socket.on(EVENTS.ROOM_JOINED, ({ playerId: id, roomState }) => {
+    socket.on(EVENTS.ROOM_JOINED, ({ roomCode, playerId: id, roomState }) => {
+      sessionRef.current = { roomCode, playerId: id };
       setPlayerId(id);
       setRoom(roomState);
     });
@@ -89,7 +98,10 @@ export function useGame(): GameClient {
     socket.on(EVENTS.CHAT_MESSAGE_RECEIVED, (msg: ChatMessageReceivedPayload) =>
       setChat(prev => [...prev.slice(-99), msg]),
     );
-    socket.on(EVENTS.ERROR, ({ message }: { message: string }) => {
+    socket.on(EVENTS.ERROR, ({ code, message }: { code: string; message: string }) => {
+      if (code === 'room_not_found' || code === 'player_not_found') {
+        sessionRef.current = null; // stale rejoin session
+      }
       setError(message);
       setTimeout(() => setError(null), 4000);
     });

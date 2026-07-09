@@ -172,6 +172,20 @@ async function main(): Promise<void> {
   });
   await settingsBackP;
 
+  console.log('\n— Lobby disconnect grace —');
+  const deniz = mk('Deniz');
+  const denizJoinP = once<{ playerId: string }>(deniz.socket, EVENTS.ROOM_JOINED);
+  deniz.socket.emit(EVENTS.JOIN_ROOM, { roomCode: created.roomCode, displayName: 'Deniz' });
+  deniz.playerId = (await denizJoinP).playerId;
+  const ghostP = waitForState(host.socket, (rs) =>
+    rs.players.some((p) => p.id === deniz.playerId && !p.connected),
+  );
+  deniz.socket.disconnect();
+  await ghostP;
+  assert(true, 'lobby drop keeps the seat during the grace period');
+  await waitForState(host.socket, (rs) => !rs.players.some((p) => p.id === deniz.playerId), 5000);
+  assert(true, 'unclaimed lobby seat is freed after the grace period');
+
   console.log('\n— Game start & round intro —');
   const roundStartedP = once<{ mindReaderPlayerId: string; roundNumber: number }>(host.socket, EVENTS.ROUND_STARTED);
   host.socket.emit(EVENTS.START_GAME, {});
@@ -264,12 +278,13 @@ async function main(): Promise<void> {
   const h2 = mk('Kaptan');
   const s1 = mk('Can');
   const s2 = mk('Elif');
-  const created2P = once<{ roomCode: string }>(h2.socket, EVENTS.ROOM_CREATED);
+  const created2P = once<{ roomCode: string; playerId: string }>(h2.socket, EVENTS.ROOM_CREATED);
   h2.socket.emit(EVENTS.CREATE_ROOM, {
     hostDisplayName: 'Kaptan',
     settings: { ...DEFAULT_SETTINGS, teamAssignment: 'manual' },
   });
   const room2 = await created2P;
+  h2.playerId = room2.playerId;
   for (const g of [s1, s2]) {
     const jp = once<{ playerId: string }>(g.socket, EVENTS.ROOM_JOINED);
     g.socket.emit(EVENTS.JOIN_ROOM, { roomCode: room2.roomCode, displayName: g.name });
@@ -304,9 +319,37 @@ async function main(): Promise<void> {
   assert((await skipRound2P).roundNumber === 2, 'host skip advances to the next round without scoring');
 
   // nobody submits a clue in round 2 → the clue timeout must auto-skip to round 3
-  const skipRound3P = once<{ roundNumber: number }>(h2.socket, EVENTS.ROUND_STARTED, 5000);
-  assert((await skipRound3P).roundNumber === 3, 'stalled clue phase auto-skips after the timeout');
+  const skipRound3P = once<{ roundNumber: number; mindReaderPlayerId: string }>(h2.socket, EVENTS.ROUND_STARTED, 5000);
+  const round3 = await skipRound3P;
+  assert(round3.roundNumber === 3, 'stalled clue phase auto-skips after the timeout');
 
+  console.log('\n— Mid-game reconnect —');
+  // round 3 is running in room2; its MR submits a clue right away (beats the 800ms clue timeout)
+  const mrClient = [h2, s1, s2].find((c) => c.playerId === round3.mindReaderPlayerId)!;
+  mrClient.socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: room2.roomCode, clueText: 'reconnect-turu' });
+  await waitForStatus(h2.socket, 'guessing_phase');
+
+  // a guesser drops and rejoins mid-round: seat, state and private role must come back
+  const dropped = [h2, s1, s2].find((c) => c.playerId !== round3.mindReaderPlayerId)!;
+  dropped.socket.disconnect();
+  const fresh = connect(url, { transports: ['websocket'] });
+  const rejoinedP = once<{ playerId: string; roomState: ClientRoomState }>(fresh, EVENTS.ROOM_JOINED);
+  const roleAgainP = once<{ role: string }>(fresh, EVENTS.YOUR_ROLE);
+  fresh.on('connect', () => fresh.emit(EVENTS.REJOIN_ROOM, { roomCode: room2.roomCode, playerId: dropped.playerId }));
+  const rejoined = await rejoinedP;
+  assert(rejoined.playerId === dropped.playerId, 'dropped guesser reclaims their seat');
+  assert(
+    rejoined.roomState.players.find((p) => p.id === dropped.playerId)?.connected === true,
+    'rejoined player is marked connected again',
+  );
+  assert(['spy', 'player'].includes((await roleAgainP).role), 'private role re-delivered after rejoin');
+  assert(!JSON.stringify(rejoined.roomState).includes('"hiddenTarget"'), 'rejoin state payload stays sanitized');
+
+  const badRejoinP = once<{ code: string }>(fresh, EVENTS.ERROR);
+  fresh.emit(EVENTS.REJOIN_ROOM, { roomCode: room2.roomCode, playerId: 'kotu-niyetli-uuid' });
+  assert((await badRejoinP).code === 'player_not_found', 'unknown playerId cannot hijack a seat');
+
+  fresh.disconnect();
   [h2, s1, s2].forEach((c) => c.socket.disconnect());
 
   console.log('\n— Security audit (§6) —');

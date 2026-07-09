@@ -11,6 +11,8 @@ export const EVENTS = {
   // Client → Server
   CREATE_ROOM: 'create_room',
   JOIN_ROOM: 'join_room',
+  REJOIN_ROOM: 'rejoin_room', // reclaim an existing player after a socket drop
+
   START_GAME: 'start_game',
   SUBMIT_CLUE: 'submit_clue',
   MOVE_NEEDLE: 'move_needle',
@@ -51,6 +53,15 @@ export interface JoinRoomPayload {
   roomCode: string;
   displayName: string;
   avatar?: string;
+}
+
+/**
+ * The playerId acts as an unguessable bearer token (server-generated UUID,
+ * only ever sent to its own client) — enough auth for MVP reconnects.
+ */
+export interface RejoinRoomPayload {
+  roomCode: string;
+  playerId: string;
 }
 
 export interface StartGamePayload {

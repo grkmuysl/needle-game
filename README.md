@@ -90,6 +90,9 @@ npm run android        # veya: npm run ios (macOS)
   rastgeleye dönülürse takımlar yeniden karılır, boş takımla oyun başlamaz).
 - Host takılan bir turu atlayabilir ("Turu Atla"); ipucu 90 sn içinde gelmezse tur
   otomatik atlanır — puan verilmez.
+- Bağlantı kopması oyuncuyu oyundan atmaz: istemci otomatik olarak koltuğunu geri
+  alır (`rejoin_room`), web'de sayfa yenileme bile oturumu korur; lobide düşen
+  oyuncunun koltuğu 30 sn boyunca saklanır.
 
 ## MVP Kapsamı Dışında (spec gereği)
 
