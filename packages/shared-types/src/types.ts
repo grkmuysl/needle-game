@@ -10,6 +10,13 @@ export type RoomStatus =
 /** How players end up on teams: server-assigned at join, or free choice in the lobby. */
 export type TeamAssignmentMode = 'random' | 'manual';
 
+/**
+ * How the hidden target is determined each round:
+ * - 'auto': the server rolls it, the Mind Reader invents a clue to match it
+ * - 'manual': the Mind Reader picks both the clue AND where the target sits
+ */
+export type TargetMode = 'auto' | 'manual';
+
 export interface RoomSettings {
   spyRoleEnabled: boolean; // toggle in room settings before game starts
   jokerCardsEnabled: boolean; // toggle in room settings before game starts
@@ -17,6 +24,7 @@ export interface RoomSettings {
   targetRangeMin: number; // default 10
   targetRangeMax: number; // default 90
   teamAssignment: TeamAssignmentMode; // default 'random'
+  targetMode: TargetMode; // default 'auto'
 }
 
 export interface Player {

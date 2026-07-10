@@ -30,7 +30,7 @@ export interface GameClient {
     skipRound: () => void;
     switchTeam: (teamId: string) => void;
     startGame: () => void;
-    submitClue: (clueText: string) => void;
+    submitClue: (clueText: string, targetPosition?: number) => void;
     moveNeedle: (pos: number) => void;
     lockNeedle: () => void;
     submitOpposingGuess: (side: 'left' | 'right') => void;
@@ -129,7 +129,8 @@ export function useGame(): GameClient {
       skipRound: () => socketRef.current?.emit(EVENTS.SKIP_ROUND, { roomCode }),
       switchTeam: (teamId: string) => socketRef.current?.emit(EVENTS.SWITCH_TEAM, { roomCode, teamId }),
       startGame: () => socketRef.current?.emit(EVENTS.START_GAME, { roomCode }),
-      submitClue: (clueText: string) => socketRef.current?.emit(EVENTS.SUBMIT_CLUE, { roomCode, clueText }),
+      submitClue: (clueText: string, targetPosition?: number) =>
+        socketRef.current?.emit(EVENTS.SUBMIT_CLUE, { roomCode, clueText, targetPosition }),
       moveNeedle: (pos: number) => {
         setNeedle(pos);
         socketRef.current?.emit(EVENTS.MOVE_NEEDLE, { roomCode, newPosition: pos });

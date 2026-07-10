@@ -71,6 +71,8 @@ export interface StartGamePayload {
 export interface SubmitCluePayload {
   roomCode: string;
   clueText: string;
+  /** manual target mode only: where the Mind Reader placed the hidden target (0-100) */
+  targetPosition?: number;
 }
 
 export interface MoveNeedlePayload {

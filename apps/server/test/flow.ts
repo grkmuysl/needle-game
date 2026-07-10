@@ -352,6 +352,52 @@ async function main(): Promise<void> {
   fresh.disconnect();
   [h2, s1, s2].forEach((c) => c.socket.disconnect());
 
+  console.log('\n— Manual target mode —');
+  const h3 = mk('Şef');
+  const g3 = mk('Ali');
+  const g4 = mk('Veli');
+  const trio = [h3, g3, g4];
+  trio.forEach((c) =>
+    c.socket.on(EVENTS.YOUR_HIDDEN_TARGET, ({ hiddenTarget }: { hiddenTarget: number }) => (c.hiddenTarget = hiddenTarget)),
+  );
+  const created3P = once<{ roomCode: string; playerId: string }>(h3.socket, EVENTS.ROOM_CREATED);
+  h3.socket.emit(EVENTS.CREATE_ROOM, {
+    hostDisplayName: 'Şef',
+    settings: { ...DEFAULT_SETTINGS, targetMode: 'manual' },
+  });
+  const room3 = await created3P;
+  h3.playerId = room3.playerId;
+  for (const g of [g3, g4]) {
+    const jp = once<{ playerId: string }>(g.socket, EVENTS.ROOM_JOINED);
+    g.socket.emit(EVENTS.JOIN_ROOM, { roomCode: room3.roomCode, displayName: g.name });
+    g.playerId = (await jp).playerId;
+  }
+  const round3StartP = once<{ mindReaderPlayerId: string }>(h3.socket, EVENTS.ROUND_STARTED);
+  h3.socket.emit(EVENTS.START_GAME, {});
+  const manualRound = await round3StartP;
+  const mr3 = trio.find((c) => c.playerId === manualRound.mindReaderPlayerId)!;
+
+  await new Promise((r) => setTimeout(r, 150));
+  assert(mr3.hiddenTarget === null, 'manual mode: no server-rolled target is sent at round start');
+
+  const noTargetErrP = once<{ code: string }>(mr3.socket, EVENTS.ERROR);
+  mr3.socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: room3.roomCode, clueText: 'oyuncak araba' });
+  assert((await noTargetErrP).code === 'target_required', 'manual mode: clue without a target is rejected');
+
+  mr3.socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: room3.roomCode, clueText: 'oyuncak araba', targetPosition: 40 });
+  await waitForStatus(h3.socket, 'guessing_phase');
+  assert(mr3.hiddenTarget === 40, `mind reader's chosen target (40) confirmed back (${mr3.hiddenTarget})`);
+
+  const guesser3 = trio.find((c) => c !== mr3)!;
+  guesser3.socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: room3.roomCode, newPosition: 44 });
+  await new Promise((r) => setTimeout(r, 100));
+  const manualResultP = once<RoundResultPayload>(h3.socket, EVENTS.ROUND_RESULT, 30_000);
+  guesser3.socket.emit(EVENTS.LOCK_NEEDLE, {});
+  const manualResult = await manualResultP;
+  assert(manualResult.hiddenTarget === 40, 'scoring runs against the hand-placed target');
+  assert(manualResult.ringLabel === 'inner', `44 vs 40 lands in the inner ring (${manualResult.ringLabel})`);
+  trio.forEach((c) => c.socket.disconnect());
+
   console.log('\n— Security audit (§6) —');
   for (const c of all) {
     const isEverMr = true; // everyone was MR once; leaks list only collects pre-reveal broadcast leaks

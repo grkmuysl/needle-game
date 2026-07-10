@@ -83,6 +83,9 @@ Oyun tek servis olarak Railway'de yayında: **https://needle-game-production.up.
 
 - **Akıl Okuyucu** gizli hedefi görür, tek kelimelik ipucu verir; diğer herkes
   ortak ibreyi sürükleyip kilitler. Halka puanlaması: ±2 → 4p, ±6 → 2p, ±12 → 1p.
+- **Gizli Hedef modu** (oda ayarı): "Rastgele"de hedefi oyun verir, Akıl Okuyucu
+  ona uygun kelime bulur; "Akıl Okuyucu Seçer"de ise kelimeyi de hedef konumunu da
+  Akıl Okuyucu belirler (örn. "oyuncak araba" deyip ibreyi 40'a yerleştirir).
 - Kilitten önce **rakip takım** hedef ibrenin solunda mı sağında mı diye bonus
   tahmin yapar (+1).
 - Sürenin %75'i geçince maksimum puan İç Halka değerine düşer (zaman baskısı).

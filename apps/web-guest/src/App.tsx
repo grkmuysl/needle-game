@@ -68,6 +68,7 @@ function JoinScreen({ game }: { game: GameClient }) {
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState(AVATARS[0]);
   const [teamMode, setTeamMode] = useState<'random' | 'manual'>('random');
+  const [targetMode, setTargetMode] = useState<'auto' | 'manual'>('auto');
 
   return (
     <div className="card">
@@ -137,13 +138,24 @@ function JoinScreen({ game }: { game: GameClient }) {
               </button>
             </div>
           </div>
+          <div className="field">
+            <label>Gizli Hedef</label>
+            <div className="time-chips">
+              <button className={targetMode === 'auto' ? 'active' : ''} onClick={() => setTargetMode('auto')}>
+                🎲 Oyun Versin
+              </button>
+              <button className={targetMode === 'manual' ? 'active' : ''} onClick={() => setTargetMode('manual')}>
+                ✍️ Akıl Okuyucu Seçsin
+              </button>
+            </div>
+          </div>
           <p className="muted" style={{ marginBottom: 12 }}>
             Normalde oda mobil (host) uygulamadan kurulur — bu sekme tarayıcıdan hızlı deneme içindir.
           </p>
           <button
             className="btn cool"
             disabled={!name.trim()}
-            onClick={() => game.actions.createRoom(name, { teamAssignment: teamMode }, avatar)}
+            onClick={() => game.actions.createRoom(name, { teamAssignment: teamMode, targetMode }, avatar)}
           >
             ODA KUR 🏠
           </button>
@@ -255,6 +267,32 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
         </div>
         <div className="toggle-row">
           <div>
+            <div className="label">🎯 Gizli Hedef</div>
+            <div className="sub">Rastgele: oyun verir · Kendisi: Akıl Okuyucu yerleştirir</div>
+          </div>
+          {me?.isHost ? (
+            <div className="time-chips">
+              {(
+                [
+                  ['auto', '🎲 Rastgele'],
+                  ['manual', '✍️ Kendisi'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  className={room.settings.targetMode === mode ? 'active' : ''}
+                  onClick={() => game.actions.updateSettings({ targetMode: mode })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <strong>{room.settings.targetMode === 'manual' ? 'KENDİSİ' : 'RASTGELE'}</strong>
+          )}
+        </div>
+        <div className="toggle-row">
+          <div>
             <div className="label">👥 Takımlar</div>
             <div className="sub">Rastgeleye geçersen takımlar yeniden karılır</div>
           </div>
@@ -316,7 +354,11 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
         <div className="role-card mr">
           <div className="big">🧠</div>
           <h3>Sen Akıl Okuyucusun!</h3>
-          <p>Gizli hedefi yalnızca sen göreceksin. Grubu tam oraya çekecek tek bir ipucu bul.</p>
+          <p>
+            {room.settings.targetMode === 'manual'
+              ? 'Gizli hedefi kadranda sen yerleştireceksin ve ona uyan ipucunu sen seçeceksin.'
+              : 'Gizli hedefi yalnızca sen göreceksin. Grubu tam oraya çekecek tek bir ipucu bul.'}
+          </p>
         </div>
       ) : game.myRole === 'spy' ? (
         <div className="role-card spy">
@@ -345,16 +387,19 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
   const isMindReader = round.mindReaderPlayerId === game.playerId;
   const mindReader = room.players.find((p) => p.id === round.mindReaderPlayerId);
   const [clueInput, setClueInput] = useState('');
+  const [chosenTarget, setChosenTarget] = useState(50);
   const locked = round.lockedNeedlePosition !== null;
   const mrTeamId = mindReader?.teamId ?? null;
   const iAmOpposing = me?.teamId != null && me.teamId !== mrTeamId;
   const cluesGiven = round.clueText ? round.clueText.split(' • ').length : 0;
   const canGiveAnotherClue = isMindReader && cluesGiven > 0 && cluesGiven < round.maxClues && !locked;
+  // manual target mode: before the clue is in, the Mind Reader drags the dial to place the target
+  const pickingTarget = isMindReader && room.settings.targetMode === 'manual' && !round.clueText;
 
   const submitClue = () => {
     const c = clueInput.trim();
     if (!c) return;
-    game.actions.submitClue(c);
+    game.actions.submitClue(c, pickingTarget ? chosenTarget : undefined);
     setClueInput('');
   };
 
@@ -362,7 +407,11 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
     <>
       <Scoreboard teams={room.teams} />
       {isMindReader && (
-        <div className="mr-banner">🧠 AKIL OKUYUCU — gizli hedefi sadece sen görüyorsun</div>
+        <div className="mr-banner">
+          {pickingTarget
+            ? '🧠 AKIL OKUYUCU — kelimeyi VE gizli hedefi sen seçiyorsun'
+            : '🧠 AKIL OKUYUCU — gizli hedefi sadece sen görüyorsun'}
+        </div>
       )}
 
       <div className="card">
@@ -375,18 +424,28 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
           <div className="clue-display">
             <div className="label">İPUCU</div>
             <div className="muted">
-              {isMindReader ? 'İpucunu yaz ve süreyi başlat!' : `${mindReader?.displayName} ipucunu düşünüyor…`}
+              {pickingTarget
+                ? 'Kadranı sürükleyerek gizli hedefi yerleştir, sonra ipucunu yaz.'
+                : isMindReader
+                  ? 'İpucunu yaz ve süreyi başlat!'
+                  : `${mindReader?.displayName} ipucunu düşünüyor…`}
             </div>
           </div>
         )}
 
         <Dial
-          value={locked ? round.lockedNeedlePosition! : game.needle}
+          value={pickingTarget ? chosenTarget : locked ? round.lockedNeedlePosition! : game.needle}
           leftLabel={round.conceptLeftLabel}
           rightLabel={round.conceptRightLabel}
-          target={isMindReader ? game.hiddenTarget : null}
-          onChange={!isMindReader && !locked && round.clueText ? game.actions.moveNeedle : undefined}
-          disabled={isMindReader || locked || !round.clueText}
+          target={pickingTarget ? chosenTarget : isMindReader ? game.hiddenTarget : null}
+          onChange={
+            pickingTarget
+              ? setChosenTarget
+              : !isMindReader && !locked && round.clueText
+                ? game.actions.moveNeedle
+                : undefined
+          }
+          disabled={pickingTarget ? false : isMindReader || locked || !round.clueText}
           locked={locked}
         />
 
@@ -398,7 +457,13 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
       {(isMindReader && (!round.clueText || canGiveAnotherClue)) && (
         <div className="card">
           <div className="field">
-            <label>{canGiveAnotherClue ? '💬 Çift İpucu hakkın var — ikinci kelime' : 'Tek kelimelik ipucun'}</label>
+            <label>
+              {canGiveAnotherClue
+                ? '💬 Çift İpucu hakkın var — ikinci kelime'
+                : pickingTarget
+                  ? `Hedef: ${chosenTarget} — bu konuma uyan ipucun`
+                  : 'Tek kelimelik ipucun'}
+            </label>
             <input
               className="input"
               value={clueInput}

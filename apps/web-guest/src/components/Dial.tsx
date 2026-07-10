@@ -28,7 +28,11 @@ export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked,
       if (disabled || !onChange) return;
       if (e.type === 'pointerdown') {
         dragging.current = true;
-        (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+        try {
+          (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+        } catch {
+          /* capture can fail (e.g. released pointer) — dragging still works via move events */
+        }
       }
       if (e.type === 'pointerup' || e.type === 'pointercancel') {
         dragging.current = false;

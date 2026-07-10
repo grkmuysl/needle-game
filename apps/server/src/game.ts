@@ -167,6 +167,7 @@ export class GameServer {
       targetRangeMin: Math.min(45, Math.max(0, Number(s?.targetRangeMin ?? base.targetRangeMin))),
       targetRangeMax: Math.max(55, Math.min(100, Number(s?.targetRangeMax ?? base.targetRangeMax))),
       teamAssignment: s?.teamAssignment === 'manual' || s?.teamAssignment === 'random' ? s.teamAssignment : base.teamAssignment,
+      targetMode: s?.targetMode === 'manual' || s?.targetMode === 'auto' ? s.targetMode : base.targetMode,
     };
   }
 
@@ -390,8 +391,12 @@ export class GameServer {
       mindReaderPlayerId,
     });
 
-    // Private payloads — targeted sockets only, never the room broadcast (§6)
-    this.socketOf(room, mindReaderPlayerId)?.emit(EVENTS.YOUR_HIDDEN_TARGET, { hiddenTarget });
+    // Private payloads — targeted sockets only, never the room broadcast (§6).
+    // In manual target mode the Mind Reader will place the target with their clue,
+    // so the rolled placeholder is never revealed to anyone.
+    if (room.state.settings.targetMode === 'auto') {
+      this.socketOf(room, mindReaderPlayerId)?.emit(EVENTS.YOUR_HIDDEN_TARGET, { hiddenTarget });
+    }
     for (const guesser of guessers) {
       this.socketOf(room, guesser.id)?.emit(EVENTS.YOUR_ROLE, {
         role: guesser.id === spyPlayerId ? 'spy' : 'player',
@@ -426,6 +431,20 @@ export class GameServer {
     if (!clue) return this.error(socket, 'invalid_clue', 'İpucu boş olamaz.');
 
     if (room.state.status === 'clue_phase' || (room.state.status === 'round_intro' && round.clueText === null)) {
+      // manual target mode: the Mind Reader places the hidden target together with the clue
+      if (room.state.settings.targetMode === 'manual') {
+        const t = Math.round(Number(payload?.targetPosition));
+        if (!Number.isFinite(t))
+          return this.error(socket, 'target_required', 'Hedef konumunu da kadranda seçmelisin.');
+        round.hiddenTarget = Math.min(
+          room.state.settings.targetRangeMax,
+          Math.max(room.state.settings.targetRangeMin, t),
+        );
+        // let the Mind Reader's screen show the (possibly clamped) final target
+        this.socketOf(room, round.mindReaderPlayerId)?.emit(EVENTS.YOUR_HIDDEN_TARGET, {
+          hiddenTarget: round.hiddenTarget,
+        });
+      }
       // first clue starts the guessing phase and its timer
       round.clueText = clue;
       round.startedAt = Date.now();
