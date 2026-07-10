@@ -87,10 +87,20 @@ oda/deste karışında **aktif** sorular veritabanından taze okunur — sunucu
 yeniden başlatılmadan soru ekleyip çıkarabilirsin.
 
 - **Yönetim sayfası:** `https://<sunucu>/admin` — yönetici anahtarıyla girilir;
-  soru ekleme, düzenleme, açma/kapatma ve silme buradan yapılır.
-- **REST API:** `GET/POST /api/concepts`, `PUT/DELETE /api/concepts/:id` —
-  tüm istekler `x-admin-key` başlığı ister (`ADMIN_KEY` env değişkeni;
-  yerelde varsayılan `dev-admin-key`).
+  soru ekleme, düzenleme, açma/kapatma, silme ve **kategori (paket)** atama
+  buradan yapılır. Üstteki açılır menüden pakete göre filtrelenir.
+- **REST API:** `GET/POST /api/concepts`, `PUT/DELETE /api/concepts/:id`,
+  `GET /api/categories` — tüm istekler `x-admin-key` başlığı ister (`ADMIN_KEY`
+  env değişkeni; yerelde varsayılan `dev-admin-key`).
+- **Herkese açık uç:** `GET /api/public/categories` — anahtar istemez, yalnızca
+  paket adlarını ve aktif soru sayılarını döner; host'un oda kurarken paket
+  seçmesi için kullanılır (CORS açık, ayrı-host web istemcisi de okuyabilir).
+- **Kategoriler (paketler):** her sorunun bir `category` alanı vardır (varsayılan
+  `Genel`). Tohum kartlar 5 pakete dağılır (Genel, Kişilik, Pop Kültür, Günlük
+  Hayat, Tartışmalı). Kategorisiz eski veritabanları açılışta otomatik göç ederek
+  bu paketleri geri alır (yalnızca varsayılan kategorideki, paketle eşleşen satırlar
+  güncellenir — elle yapılan atamalar korunur). Host lobide hangi paketlerden soru
+  geleceğini seçer; seçim yapılmazsa **tüm** paketler kullanılır.
 - **Kalıcılık:** `DB_PATH` env değişkeni (Railway'de `/data/needle.db`,
   kalıcı volume'da; yerelde `apps/server/data/needle.db`; testlerde `:memory:`).
 - Oda/tur durumu bilinçli olarak bellekte kalır — veritabanı yalnızca soru
@@ -118,6 +128,9 @@ yeniden başlatılmadan soru ekleyip çıkarabilirsin.
 - Ardışık isabetler (Bullseye/İç Halka) seri bonusu üretir; tam ıskalamak seriyi sıfırlar.
 - Herkes bir kez Akıl Okuyucu olunca oyun biter.
 - Oyuncular katılırken emoji avatar seçer; host ayarları lobide de değiştirebilir.
+- **Soru paketleri** (oda ayarı): host lobide hangi kategorilerden soru geleceğini
+  seçer (Genel, Kişilik, Pop Kültür, Günlük Hayat, Tartışmalı…); seçim yapılmazsa
+  tüm paketler kullanılır. Paketler `/admin` üzerinden yönetilir.
 - Takım dağılımı host'un seçimine bağlı: **Rastgele** (dengeli otomatik dağıtım) veya
   **Kendimiz Seçeriz** (lobide herkes istediği takıma geçebilir; elle moddan
   rastgeleye dönülürse takımlar yeniden karılır, boş takımla oyun başlamaz).

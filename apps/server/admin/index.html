@@ -52,14 +52,20 @@
     <div class="row">
       <input id="new-left" placeholder="Sol kutup (örn: En Kötü Hediye)" maxlength="60" />
       <input id="new-right" placeholder="Sağ kutup (örn: En İyi Hediye)" maxlength="60" />
+      <input id="new-cat" list="cat-list" placeholder="Kategori (örn: Genel)" maxlength="40" style="max-width:180px" />
       <button class="btn-main" onclick="add()">EKLE ➕</button>
     </div>
+    <datalist id="cat-list"></datalist>
   </div>
 
   <div class="card" id="list-card" style="display:none">
+    <div class="row" style="align-items:center; margin-bottom:8px">
+      <label class="muted" for="cat-filter" style="min-width:auto; flex:0">Kategori:</label>
+      <select id="cat-filter" onchange="renderFiltered()" style="flex:0; min-width:160px; border:3px solid #e4defa; border-radius:12px; padding:9px 12px; font-weight:700; color:var(--ink); background:#faf8ff"></select>
+    </div>
     <p class="muted" id="count" style="margin-bottom:8px"></p>
     <table>
-      <thead><tr><th>#</th><th>Sol (0)</th><th>Sağ (100)</th><th></th><th></th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>Sol (0)</th><th>Sağ (100)</th><th>Paket</th><th></th><th></th><th></th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </div>
@@ -89,41 +95,59 @@ async function api(path, opts = {}) {
   return res.json();
 }
 
+let ALL = []; // full concept list, kept client-side for filtering
+
 async function connect() {
   KEY = $('key').value.trim();
   try {
-    const list = await api('/api/concepts');
+    ALL = await api('/api/concepts');
     localStorage.setItem('needle_admin_key', KEY);
     $('login-card').style.display = 'none';
     $('add-card').style.display = 'block';
     $('list-card').style.display = 'block';
-    render(list);
+    renderAll();
   } catch {}
 }
 
-function render(list) {
+function renderAll() {
+  const cats = [...new Set(ALL.map((c) => c.category))].sort((a, b) => a.localeCompare(b, 'tr'));
+  // pack filter dropdown (keep current selection if still present)
+  const prev = $('cat-filter').value;
+  $('cat-filter').innerHTML =
+    `<option value="">Tümü (${ALL.length})</option>` +
+    cats.map((cat) => `<option value="${esc(cat)}">${esc(cat)} (${ALL.filter((c) => c.category === cat).length})</option>`).join('');
+  $('cat-filter').value = cats.includes(prev) ? prev : '';
+  // datalist for the add form
+  $('cat-list').innerHTML = cats.map((cat) => `<option value="${esc(cat)}"></option>`).join('');
+  renderFiltered();
+}
+
+function renderFiltered() {
+  const pick = $('cat-filter').value;
+  const list = pick ? ALL.filter((c) => c.category === pick) : ALL;
   $('count').textContent = `${list.length} soru · ${list.filter((c) => c.enabled).length} aktif — kapalı sorular oyunda çıkmaz`;
   $('rows').innerHTML = list.map((c) => `
     <tr class="${c.enabled ? '' : 'disabled'}">
       <td class="muted">${c.id}</td>
       <td class="pole-l">${esc(c.left)}</td>
       <td class="pole-r">${esc(c.right)}</td>
+      <td><span class="pill" style="background:#ece7fb;color:var(--ink-soft)">${esc(c.category)}</span></td>
       <td><button class="pill ${c.enabled ? 'btn-ghost' : 'btn-cool'}" onclick="toggle(${c.id}, ${!c.enabled})">${c.enabled ? 'Kapat' : 'Aç'}</button></td>
-      <td><button class="pill btn-ghost" onclick="editRow(${c.id}, '${escq(c.left)}', '${escq(c.right)}')">Düzenle</button></td>
+      <td><button class="pill btn-ghost" onclick="editRow(${c.id})">Düzenle</button></td>
       <td><button class="pill btn-danger" onclick="del(${c.id})">Sil</button></td>
     </tr>`).join('');
 }
 
-const esc = (s) => s.replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
-const escq = (s) => esc(s).replace(/'/g, "\\'");
+const esc = (s) => String(s).replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
 
-async function refresh() { render(await api('/api/concepts')); }
+async function refresh() { ALL = await api('/api/concepts'); renderAll(); }
 
 async function add() {
   const left = $('new-left').value.trim();
   const right = $('new-right').value.trim();
+  const category = $('new-cat').value.trim();
   if (!left || !right) return toast('İki kutup da gerekli');
-  await api('/api/concepts', { method: 'POST', body: JSON.stringify({ left, right }) });
+  await api('/api/concepts', { method: 'POST', body: JSON.stringify({ left, right, category: category || undefined }) });
   $('new-left').value = ''; $('new-right').value = '';
   toast('✅ Soru eklendi');
   refresh();
@@ -135,12 +159,16 @@ async function toggle(id, enabled) {
   refresh();
 }
 
-async function editRow(id, left, right) {
-  const newLeft = prompt('Sol kutup (0):', left);
+async function editRow(id) {
+  const c = ALL.find((x) => x.id === id);
+  if (!c) return;
+  const newLeft = prompt('Sol kutup (0):', c.left);
   if (newLeft === null) return;
-  const newRight = prompt('Sağ kutup (100):', right);
+  const newRight = prompt('Sağ kutup (100):', c.right);
   if (newRight === null) return;
-  await api('/api/concepts/' + id, { method: 'PUT', body: JSON.stringify({ left: newLeft, right: newRight }) });
+  const newCat = prompt('Kategori:', c.category);
+  if (newCat === null) return;
+  await api('/api/concepts/' + id, { method: 'PUT', body: JSON.stringify({ left: newLeft, right: newRight, category: newCat }) });
   toast('✅ Güncellendi');
   refresh();
 }

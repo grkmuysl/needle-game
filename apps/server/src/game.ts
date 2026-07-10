@@ -174,6 +174,9 @@ export class GameServer {
       targetRangeMax: Math.max(55, Math.min(100, Number(s?.targetRangeMax ?? base.targetRangeMax))),
       teamAssignment: s?.teamAssignment === 'manual' || s?.teamAssignment === 'random' ? s.teamAssignment : base.teamAssignment,
       targetMode: s?.targetMode === 'manual' || s?.targetMode === 'auto' ? s.targetMode : base.targetMode,
+      categories: Array.isArray(s?.categories)
+        ? Array.from(new Set(s.categories.filter((c): c is string => typeof c === 'string' && c.trim().length > 0))).slice(0, 50)
+        : [...base.categories],
     };
   }
 
@@ -217,7 +220,7 @@ export class GameServer {
         roundHistory: [],
         totalRounds: 0,
       },
-      deck: shuffle(getEnabledConcepts()),
+      deck: shuffle(getEnabledConcepts(settings.categories)),
       mindReaderOrder: [],
       sockets: new Map([[host.id, socket.id]]),
       spyVotes: new Map(),
@@ -344,7 +347,7 @@ export class GameServer {
     this.clearPhaseTimer(room);
     if (room.state.currentRound) room.state.roundHistory.push(room.state.currentRound);
 
-    if (room.deck.length === 0) room.deck = shuffle(getEnabledConcepts());
+    if (room.deck.length === 0) room.deck = shuffle(getEnabledConcepts(room.state.settings.categories));
     const concept = room.deck.pop()!;
 
     const { targetRangeMin: min, targetRangeMax: max } = room.state.settings;
@@ -727,7 +730,7 @@ export class GameServer {
       team.score = 0;
       team.streak = 0;
     }
-    room.deck = shuffle(getEnabledConcepts());
+    room.deck = shuffle(getEnabledConcepts(room.state.settings.categories));
     this.broadcastState(room);
   }
 

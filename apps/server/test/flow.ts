@@ -160,6 +160,65 @@ async function main(): Promise<void> {
     'blank labels rejected',
   );
 
+  console.log('\n— Question packs (categories) —');
+  const seededRows = (await (await fetch(`${url}/api/concepts`, { headers: adminHeaders })).json()) as {
+    category: string;
+  }[];
+  assert(seededRows.every((r) => typeof r.category === 'string' && r.category.length > 0), 'seeded questions carry a category');
+
+  const cats = (await (await fetch(`${url}/api/categories`, { headers: adminHeaders })).json()) as {
+    name: string;
+    total: number;
+    enabled: number;
+  }[];
+  assert(
+    Array.isArray(cats) && cats.some((c) => c.name === 'Genel' && c.total > 0),
+    `admin categories listed with counts (${cats.map((c) => c.name).join(', ')})`,
+  );
+
+  const pub = (await (await fetch(`${url}/api/public/categories`)).json()) as { name: string; enabled: number }[];
+  assert(
+    Array.isArray(pub) && pub.some((c) => c.name === 'Pop Kültür') && pub.every((c) => !('total' in c)),
+    'public categories exposed without a key (names + active counts only)',
+  );
+
+  const catQ = (await (
+    await fetch(`${url}/api/concepts`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ left: 'A', right: 'B', category: 'ÖzelPaket' }),
+    })
+  ).json()) as { id: number; category: string };
+  assert(catQ.category === 'ÖzelPaket', 'question stores a custom category');
+  await fetch(`${url}/api/concepts/${catQ.id}`, { method: 'DELETE', headers: adminHeaders });
+
+  // end-to-end: a room restricted to one pack only ever draws concepts from it
+  const POP = ['En Kötü İcat', 'Kötü Süper Güç', 'Kötü Film Adı', 'Filmde Ölür'];
+  const ph = connect(url, { transports: ['websocket'] });
+  const pg1 = connect(url, { transports: ['websocket'] });
+  const pg2 = connect(url, { transports: ['websocket'] });
+  const pCreatedP = once<{ roomCode: string }>(ph, EVENTS.ROOM_CREATED);
+  ph.emit(EVENTS.CREATE_ROOM, {
+    hostDisplayName: 'PakHost',
+    settings: { ...DEFAULT_SETTINGS, categories: ['Pop Kültür'], spyRoleEnabled: false },
+    avatar: '🦄',
+  });
+  const pCreated = await pCreatedP;
+  for (const [g, nm] of [[pg1, 'PakA'], [pg2, 'PakB']] as const) {
+    const jp = once(g, EVENTS.ROOM_JOINED);
+    g.emit(EVENTS.JOIN_ROOM, { roomCode: pCreated.roomCode, displayName: nm, avatar: '🎲' });
+    await jp;
+  }
+  const pRoundP = once(ph, EVENTS.ROUND_STARTED);
+  ph.emit(EVENTS.START_GAME, {});
+  await pRoundP;
+  const pClue = await waitForStatus(ph, 'clue_phase');
+  assert(
+    !!pClue.currentRound && POP.includes(pClue.currentRound.conceptLeftLabel),
+    `pack-restricted room draws only from its pack (${pClue.currentRound?.conceptLeftLabel})`,
+  );
+  [ph, pg1, pg2].forEach((sk) => sk.disconnect());
+
   console.log('\n— Room creation & joining —');
   const createdP = once<{ roomCode: string; playerId: string; roomState: ClientRoomState }>(host.socket, EVENTS.ROOM_CREATED);
   host.socket.emit(EVENTS.CREATE_ROOM, { hostDisplayName: 'Host', settings: { ...DEFAULT_SETTINGS }, avatar: '🦄' });

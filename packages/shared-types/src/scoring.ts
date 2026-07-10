@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS = {
   targetRangeMax: 90,
   teamAssignment: 'random',
   targetMode: 'auto',
+  categories: [] as string[],
 } as const;
 
 export function ringForDistance(distance: number): RingLabel {

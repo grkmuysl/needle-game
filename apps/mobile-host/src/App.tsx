@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -22,6 +22,7 @@ import {
   type RoundResultPayload,
 } from '@needle/shared';
 import { useGame, type GameClient } from './useGame';
+import { SERVER_URL } from './config';
 import { Dial } from './components/Dial';
 import { BigButton, Card, ChatPanel, JokerBadge, JokerWheel, RoundTimer, Scoreboard } from './components/parts';
 import { COLORS, RADIUS } from './theme';
@@ -215,6 +216,44 @@ function CreateRoomScreen({ game }: { game: GameClient }) {
 
 // ---- lobby (§7.2 Host-2) ----
 
+function MobilePackPicker({ game, room }: { game: GameClient; room: ClientRoomState }) {
+  const [packs, setPacks] = useState<{ name: string; enabled: number }[]>([]);
+  useEffect(() => {
+    fetch(`${SERVER_URL}/api/public/categories`)
+      .then((r) => r.json())
+      .then((d) => Array.isArray(d) && setPacks(d))
+      .catch(() => {});
+  }, []);
+
+  const selected = room.settings.categories;
+  const allOn = selected.length === 0;
+  const toggle = (name: string) => {
+    const next = selected.includes(name) ? selected.filter((c) => c !== name) : [...selected, name];
+    game.actions.updateSettings({ categories: next });
+  };
+
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      <TouchableOpacity
+        style={[s.timeChip, allOn && s.timeChipActive]}
+        onPress={() => game.actions.updateSettings({ categories: [] })}
+      >
+        <Text style={[s.timeChipText, allOn && { color: '#fff' }]}>Tümü</Text>
+      </TouchableOpacity>
+      {packs.map((p) => {
+        const on = !allOn && selected.includes(p.name);
+        return (
+          <TouchableOpacity key={p.name} style={[s.timeChip, on && s.timeChipActive]} onPress={() => toggle(p.name)}>
+            <Text style={[s.timeChipText, on && { color: '#fff' }]}>
+              {p.name} ({p.enabled})
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
+
 function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
   const me = useMe(game);
   const canStart = room.players.length >= GAME_LIMITS.minPlayers;
@@ -352,6 +391,18 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
             {room.settings.targetMode === 'auto'
               ? 'Hedefi oyun rastgele belirler; Akıl Okuyucu ona uygun bir kelime bulur.'
               : 'Akıl Okuyucu hem kelimeyi hem de hedefin kadrandaki yerini kendisi seçer.'}
+          </Text>
+          <View
+            style={[
+              s.toggleRow,
+              { borderBottomWidth: 0, flexDirection: 'column', alignItems: 'stretch', gap: 8 },
+            ]}
+          >
+            <Text style={s.toggleLabel}>📚 Soru Paketleri</Text>
+            <MobilePackPicker game={game} room={room} />
+          </View>
+          <Text style={s.settingHint}>
+            Hangi kategorilerden soru geleceğini seç; seçim yapılmazsa tüm paketler kullanılır.
           </Text>
         </Card>
       )}

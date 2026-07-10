@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server } from 'socket.io';
 import { GameServer } from './game';
-import { addConcept, deleteConcept, initDb, listConcepts, updateConcept } from './db';
+import { addConcept, deleteConcept, initDb, listCategories, listConcepts, updateConcept } from './db';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -16,6 +16,14 @@ export function createApp(): { httpServer: http.Server; io: Server } {
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true, name: 'needle-game-server' });
+  });
+
+  // Public: just the pack names + how many active questions each holds. Safe to
+  // expose (no question text) — the host's room-setup screen needs this to offer packs.
+  app.get('/api/public/categories', (_req, res) => {
+    // read-only, no secrets — allow any origin so a separate-host web client can read it too
+    res.set('Access-Control-Allow-Origin', '*');
+    res.json(listCategories().filter((c) => c.enabled > 0).map((c) => ({ name: c.name, enabled: c.enabled })));
   });
 
   // ---- question management API (admin) ----
@@ -29,9 +37,13 @@ export function createApp(): { httpServer: http.Server; io: Server } {
     res.json(listConcepts());
   });
 
+  app.get('/api/categories', requireAdmin, (_req, res) => {
+    res.json(listCategories());
+  });
+
   app.post('/api/concepts', requireAdmin, (req, res) => {
-    const row = addConcept(req.body?.left, req.body?.right);
-    if (!row) return res.status(400).json({ error: 'left/right zorunlu (1-60 karakter)' });
+    const row = addConcept(req.body?.left, req.body?.right, req.body?.category);
+    if (!row) return res.status(400).json({ error: 'left/right zorunlu (1-60 karakter), kategori en fazla 40 karakter' });
     res.status(201).json(row);
   });
 

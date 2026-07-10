@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AVATARS,
   GAME_LIMITS,
@@ -8,7 +8,7 @@ import {
   type Player,
   type RoundResultPayload,
 } from '@needle/shared';
-import { useGame, type GameClient } from './useGame';
+import { useGame, type GameClient, SERVER_URL } from './useGame';
 import { Dial } from './components/Dial';
 import { ChatPanel, Confetti, JokerBadge, JokerWheel, RoundTimer, Scoreboard } from './components/parts';
 
@@ -177,6 +177,45 @@ function JoinScreen({ game }: { game: GameClient }) {
 
 // ---- lobby ----
 
+function PackPicker({ game, room, isHost }: { game: GameClient; room: ClientRoomState; isHost: boolean }) {
+  const [packs, setPacks] = useState<{ name: string; enabled: number }[]>([]);
+  useEffect(() => {
+    fetch(`${SERVER_URL}/api/public/categories`)
+      .then((r) => r.json())
+      .then((d) => Array.isArray(d) && setPacks(d))
+      .catch(() => {});
+  }, []);
+
+  const selected = room.settings.categories;
+  const allOn = selected.length === 0;
+
+  if (!isHost) {
+    return <strong>{allOn ? 'TÜM PAKETLER' : `${selected.length} PAKET`}</strong>;
+  }
+
+  const toggle = (name: string) => {
+    const next = selected.includes(name) ? selected.filter((c) => c !== name) : [...selected, name];
+    game.actions.updateSettings({ categories: next });
+  };
+
+  return (
+    <div className="pack-chips">
+      <button className={allOn ? 'active' : ''} onClick={() => game.actions.updateSettings({ categories: [] })}>
+        Tümü
+      </button>
+      {packs.map((p) => (
+        <button
+          key={p.name}
+          className={!allOn && selected.includes(p.name) ? 'active' : ''}
+          onClick={() => toggle(p.name)}
+        >
+          {p.name} ({p.enabled})
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
   const me = useMe(game);
   const canStart = room.players.length >= GAME_LIMITS.minPlayers;
@@ -332,6 +371,15 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
           ) : (
             <strong>{room.settings.teamAssignment === 'manual' ? 'ELLE' : 'RASTGELE'}</strong>
           )}
+        </div>
+        <div className="toggle-row">
+          <div>
+            <div className="label">📚 Soru Paketleri</div>
+            <div className="sub">
+              Hangi kategorilerden soru geleceğini seç · seçim yapılmazsa tüm paketler kullanılır
+            </div>
+          </div>
+          <PackPicker game={game} room={room} isHost={!!me?.isHost} />
         </div>
       </div>
       {me?.isHost ? (

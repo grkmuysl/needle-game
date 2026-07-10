@@ -26,6 +26,8 @@ export interface RoomSettings {
   targetRangeMax: number; // default 90
   teamAssignment: TeamAssignmentMode; // default 'random'
   targetMode: TargetMode; // default 'auto'
+  /** Question packs (categories) to draw from; empty = all packs. */
+  categories: string[];
 }
 
 export interface Player {
