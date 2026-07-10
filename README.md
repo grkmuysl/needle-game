@@ -79,6 +79,23 @@ Oyun tek servis olarak Railway'de yayında: **https://needle-game-production.up.
 - MVP kalıcılığı in-memory'dir (`Map<roomCode, RoomState>`); veritabanı yoktur —
   deploy/yeniden başlatma aktif odaları sıfırlar.
 
+## Soru Havuzu ve Yönetimi
+
+Kavram kartları artık SQLite'ta yaşar (Node'un yerleşik `node:sqlite` modülü,
+ek bağımlılık yok). İlk çalıştırmada paketle gelen desteyle tohumlanır; her
+oda/deste karışında **aktif** sorular veritabanından taze okunur — sunucu
+yeniden başlatılmadan soru ekleyip çıkarabilirsin.
+
+- **Yönetim sayfası:** `https://<sunucu>/admin` — yönetici anahtarıyla girilir;
+  soru ekleme, düzenleme, açma/kapatma ve silme buradan yapılır.
+- **REST API:** `GET/POST /api/concepts`, `PUT/DELETE /api/concepts/:id` —
+  tüm istekler `x-admin-key` başlığı ister (`ADMIN_KEY` env değişkeni;
+  yerelde varsayılan `dev-admin-key`).
+- **Kalıcılık:** `DB_PATH` env değişkeni (Railway'de `/data/needle.db`,
+  kalıcı volume'da; yerelde `apps/server/data/needle.db`; testlerde `:memory:`).
+- Oda/tur durumu bilinçli olarak bellekte kalır — veritabanı yalnızca soru
+  havuzunun sahibidir.
+
 ## Oyun Kuralları (özet)
 
 - **Akıl Okuyucu** gizli hedefi görür ve tek kelimelik ipucu verir; ipucu gelene
