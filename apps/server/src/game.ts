@@ -24,7 +24,9 @@ import {
   type ScoreAward,
   type SendChatMessagePayload,
   type SkipRoundPayload,
+  type SpyVoteResultPayload,
   type SubmitCluePayload,
+  type SubmitSpyVotePayload,
   type SwitchTeamPayload,
   type UpdateSettingsPayload,
   type SubmitOpposingGuessPayload,
@@ -37,6 +39,7 @@ const INTRO_MS = Number(process.env.NEEDLE_INTRO_MS) || 5000; // role reveal + w
 const OPPOSING_GUESS_TIMEOUT_MS = Number(process.env.NEEDLE_OPPOSING_GUESS_MS) || 25_000;
 // a Mind Reader who never submits a clue must not stall the game forever
 const CLUE_TIMEOUT_MS = Number(process.env.NEEDLE_CLUE_TIMEOUT_MS) || 90_000;
+const SPY_VOTE_TIMEOUT_MS = Number(process.env.NEEDLE_SPY_VOTE_MS) || 30_000;
 const EMPTY_ROOM_TTL_MS = 5 * 60_000;
 // lobby drops keep the seat briefly so a page refresh can reclaim it
 const LOBBY_GRACE_MS = Number(process.env.NEEDLE_LOBBY_GRACE_MS) || 30_000;
@@ -47,6 +50,8 @@ interface ServerRoom {
   mindReaderOrder: string[];
   /** playerId -> live socket id */
   sockets: Map<string, string>;
+  /** voterId -> suspectId; stays server-side until spy_vote_result (no early leaks) */
+  spyVotes: Map<string, string>;
   phaseTimer: ReturnType<typeof setTimeout> | null;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -95,6 +100,7 @@ export class GameServer {
     socket.on(EVENTS.SUBMIT_OPPOSING_GUESS, (p: SubmitOpposingGuessPayload) => this.guard(socket, () => this.submitOpposingGuess(socket, p)));
     socket.on(EVENTS.USE_JOKER_CARD, (p: UseJokerCardPayload) => this.guard(socket, () => this.useJokerCard(socket, p)));
     socket.on(EVENTS.SEND_CHAT_MESSAGE, (p: SendChatMessagePayload) => this.guard(socket, () => this.sendChat(socket, p)));
+    socket.on(EVENTS.SUBMIT_SPY_VOTE, (p: SubmitSpyVotePayload) => this.guard(socket, () => this.submitSpyVote(socket, p)));
     socket.on(EVENTS.NEXT_ROUND, () => this.guard(socket, () => this.nextRound(socket)));
     socket.on(EVENTS.PLAY_AGAIN, () => this.guard(socket, () => this.playAgain(socket)));
     socket.on(EVENTS.UPDATE_SETTINGS, (p: UpdateSettingsPayload) => this.guard(socket, () => this.updateSettings(socket, p)));
@@ -214,6 +220,7 @@ export class GameServer {
       deck: shuffle(CONCEPT_CARDS),
       mindReaderOrder: [],
       sockets: new Map([[host.id, socket.id]]),
+      spyVotes: new Map(),
       phaseTimer: null,
       cleanupTimer: null,
     };
@@ -363,9 +370,11 @@ export class GameServer {
       opposingGuessSide: null,
       activeJokerCards: [],
       scoreAwarded: [],
+      spyVoteCount: 0,
       startedAt: 0,
       deadlineAt: null,
     };
+    room.spyVotes.clear();
 
     // Joker wheel: server picks the result now, clients replay the same seeded spin (§2.6)
     if (room.state.settings.jokerCardsEnabled) {
@@ -478,11 +487,28 @@ export class GameServer {
     }, Math.max(0, round.deadlineAt - Date.now()));
   }
 
+  /**
+   * Only the Mind Reader's teammates guess (classic Wavelength) — the opposing
+   * team watches and makes the left/right bonus call. If the Mind Reader has no
+   * connected teammate (e.g. a 2v1 split), everyone else guesses as a fallback.
+   */
+  private mayHandleNeedle(room: ServerRoom, round: Round, playerId: string): boolean {
+    if (playerId === round.mindReaderPlayerId) return false; // Mind Reader never touches the needle
+    const mindReader = room.state.players.find((p) => p.id === round.mindReaderPlayerId);
+    const teammates = room.state.players.filter(
+      (p) => p.teamId === mindReader?.teamId && p.id !== mindReader?.id && p.connected,
+    );
+    if (teammates.length === 0) return true;
+    const player = room.state.players.find((p) => p.id === playerId);
+    return player?.teamId === mindReader?.teamId;
+  }
+
   private moveNeedle(socket: Socket, payload: MoveNeedlePayload): void {
     const room = this.roomOf(socket);
     const round = room?.state.currentRound;
     if (!room || !round || room.state.status !== 'guessing_phase' || round.lockedNeedlePosition !== null) return;
-    if (socket.data.playerId === round.mindReaderPlayerId) return; // Mind Reader never touches the needle
+    if (!this.mayHandleNeedle(room, round, socket.data.playerId))
+      return this.error(socket, 'wrong_team', 'İbreyi sadece Akıl Okuyucu’nun takımı oynatabilir.');
 
     const pos = Math.round(Number(payload?.newPosition));
     if (!Number.isFinite(pos)) return;
@@ -496,8 +522,8 @@ export class GameServer {
     const round = room?.state.currentRound;
     if (!room || !round || room.state.status !== 'guessing_phase' || round.lockedNeedlePosition !== null)
       return this.error(socket, 'bad_phase', 'Şu anda kilitleyemezsin.');
-    if (socket.data.playerId === round.mindReaderPlayerId)
-      return this.error(socket, 'not_guesser', 'Akıl Okuyucu ibreyi kilitleyemez.');
+    if (!this.mayHandleNeedle(room, round, socket.data.playerId))
+      return this.error(socket, 'wrong_team', 'İbreyi sadece Akıl Okuyucu’nun takımı kilitleyebilir.');
     this.doLock(room, round);
   }
 
@@ -589,19 +615,80 @@ export class GameServer {
       team.score += award.points;
     }
 
-    room.state.status = 'reveal_phase';
+    // spy rounds: show the score but hold the identity back for the vote (§2.5+)
+    const votePending = round.spyPlayerId !== null;
+    room.state.status = votePending ? 'spy_vote' : 'reveal_phase';
 
     const result: RoundResultPayload = {
       hiddenTarget: round.hiddenTarget,
       lockedNeedlePosition: locked,
       scoreAwarded: awards,
-      spyPlayerId: round.spyPlayerId, // safe now — the round is over
+      spyPlayerId: votePending ? null : round.spyPlayerId,
+      spyVotePending: votePending,
       opposingGuessCorrect,
       timeDecayApplied: score.timeDecayApplied,
       streakBonus,
       ringLabel: score.ring,
     };
     this.io.to(room.state.roomCode).emit(EVENTS.ROUND_RESULT, result);
+    this.broadcastState(room);
+
+    if (votePending) {
+      room.phaseTimer = setTimeout(() => {
+        if (room.state.currentRound === round && room.state.status === 'spy_vote') {
+          this.resolveSpyVote(room, round); // vote window closed — resolve with whatever came in
+        }
+      }, SPY_VOTE_TIMEOUT_MS);
+    }
+  }
+
+  private submitSpyVote(socket: Socket, payload: SubmitSpyVotePayload): void {
+    const room = this.roomOf(socket);
+    const round = room?.state.currentRound;
+    if (!room || !round || room.state.status !== 'spy_vote')
+      return this.error(socket, 'bad_phase', 'Şu anda casus oylaması yok.');
+    const voter = this.playerOf(socket, room);
+    if (!voter) return this.error(socket, 'no_room', 'Bir odada değilsin.');
+    if (room.spyVotes.has(voter.id)) return this.error(socket, 'already_voted', 'Oyunu zaten kullandın.');
+
+    const suspect = room.state.players.find((p) => p.id === payload?.suspectId);
+    if (!suspect) return this.error(socket, 'no_such_player', 'Böyle bir oyuncu yok.');
+    if (suspect.id === voter.id) return this.error(socket, 'self_vote', 'Kendine oy veremezsin.');
+
+    room.spyVotes.set(voter.id, suspect.id);
+    round.spyVoteCount = room.spyVotes.size;
+
+    const connectedCount = room.state.players.filter((p) => p.connected).length;
+    if (room.spyVotes.size >= connectedCount) {
+      this.resolveSpyVote(room, round);
+    } else {
+      this.broadcastState(room);
+    }
+  }
+
+  /** Tally the spy vote: every correct voter earns +1 for their team, then reveal. */
+  private resolveSpyVote(room: ServerRoom, round: Round): void {
+    this.clearPhaseTimer(room);
+    const spyPlayerId = round.spyPlayerId!;
+
+    const votes = Array.from(room.spyVotes, ([voterId, suspectId]) => ({ voterId, suspectId }));
+    const correctVoterIds = votes.filter((v) => v.suspectId === spyPlayerId).map((v) => v.voterId);
+
+    const awardByTeam = new Map<string, number>();
+    for (const voterId of correctVoterIds) {
+      const teamId = room.state.players.find((p) => p.id === voterId)?.teamId;
+      if (teamId) awardByTeam.set(teamId, (awardByTeam.get(teamId) ?? 0) + 1);
+    }
+    const awards: ScoreAward[] = Array.from(awardByTeam, ([teamId, points]) => ({ teamId, points }));
+    for (const award of awards) {
+      const team = room.state.teams.find((t) => t.id === award.teamId);
+      if (team) team.score += award.points;
+    }
+    round.scoreAwarded = [...round.scoreAwarded, ...awards];
+
+    room.state.status = 'reveal_phase';
+    const result: SpyVoteResultPayload = { spyPlayerId, votes, correctVoterIds, awards };
+    this.io.to(room.state.roomCode).emit(EVENTS.SPY_VOTE_RESULT, result);
     this.broadcastState(room);
   }
 

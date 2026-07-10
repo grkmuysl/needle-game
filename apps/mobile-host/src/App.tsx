@@ -58,7 +58,7 @@ export default function App() {
           {(room?.status === 'clue_phase' || room?.status === 'guessing_phase') && room.currentRound && (
             <PlayScreen game={game} room={room} round={room.currentRound} />
           )}
-          {room?.status === 'reveal_phase' && room.currentRound && (
+          {(room?.status === 'reveal_phase' || room?.status === 'spy_vote') && room.currentRound && (
             <RevealScreen game={game} room={room} round={room.currentRound} />
           )}
           {room?.status === 'game_over' && <GameOverScreen game={game} room={room} />}
@@ -143,7 +143,7 @@ function CreateRoomScreen({ game }: { game: GameClient }) {
           ))}
         </View>
       </View>
-      <View style={s.toggleRow}>
+      <View style={[s.toggleRow, { borderBottomWidth: 0 }]}>
         <Text style={s.toggleLabel}>👥 Takımlar</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {(
@@ -162,7 +162,12 @@ function CreateRoomScreen({ game }: { game: GameClient }) {
           ))}
         </View>
       </View>
-      <View style={s.toggleRow}>
+      <Text style={s.settingHint}>
+        {teamMode === 'random'
+          ? 'Katılan oyuncular iki takıma dengeli ve rastgele dağıtılır.'
+          : 'Lobide herkes istediği takıma kendisi geçer.'}
+      </Text>
+      <View style={[s.toggleRow, { borderBottomWidth: 0 }]}>
         <Text style={s.toggleLabel}>🎯 Gizli Hedef</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {(
@@ -181,6 +186,11 @@ function CreateRoomScreen({ game }: { game: GameClient }) {
           ))}
         </View>
       </View>
+      <Text style={s.settingHint}>
+        {targetMode === 'auto'
+          ? 'Hedefi oyun rastgele belirler; Akıl Okuyucu ona uygun bir kelime bulur.'
+          : 'Akıl Okuyucu hem kelimeyi hem de hedefin kadrandaki yerini kendisi seçer.'}
+      </Text>
       <View style={{ height: 12 }} />
       <BigButton
         label="ODA KUR 🏠"
@@ -291,7 +301,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
               ))}
             </View>
           </View>
-          <View style={s.toggleRow}>
+          <View style={[s.toggleRow, { borderBottomWidth: 0 }]}>
             <Text style={s.toggleLabel}>👥 Takımlar</Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {(
@@ -312,7 +322,12 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
               ))}
             </View>
           </View>
-          <View style={s.toggleRow}>
+          <Text style={s.settingHint}>
+            {room.settings.teamAssignment === 'random'
+              ? 'Katılan oyuncular iki takıma dengeli ve rastgele dağıtılır.'
+              : 'Lobide herkes istediği takıma kendisi geçer (rastgeleye dönülürse takımlar yeniden karılır).'}
+          </Text>
+          <View style={[s.toggleRow, { borderBottomWidth: 0 }]}>
             <Text style={s.toggleLabel}>🎯 Gizli Hedef</Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               {(
@@ -333,6 +348,11 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
               ))}
             </View>
           </View>
+          <Text style={s.settingHint}>
+            {room.settings.targetMode === 'auto'
+              ? 'Hedefi oyun rastgele belirler; Akıl Okuyucu ona uygun bir kelime bulur.'
+              : 'Akıl Okuyucu hem kelimeyi hem de hedefin kadrandaki yerini kendisi seçer.'}
+          </Text>
         </Card>
       )}
       {me?.isHost && (
@@ -412,6 +432,11 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
   const canGiveAnotherClue = isMindReader && cluesGiven > 0 && cluesGiven < round.maxClues && !locked;
   // manual target mode: before the clue is in, the Mind Reader drags the dial to place the target
   const pickingTarget = isMindReader && room.settings.targetMode === 'manual' && !round.clueText;
+  // only the Mind Reader's teammates guess; if the MR has no connected teammate, everyone does
+  const mrTeammates = room.players.filter(
+    (p) => p.teamId === mindReader?.teamId && p.id !== round.mindReaderPlayerId && p.connected,
+  );
+  const canDrag = !isMindReader && (mrTeammates.length === 0 || me?.teamId === mindReader?.teamId);
 
   const submitClue = () => {
     const c = clueInput.trim();
@@ -433,36 +458,54 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
         </View>
       )}
 
-      <Card>
-        <Text style={s.clueLabel}>İPUCU</Text>
-        {round.clueText ? (
-          <Text style={s.clueText}>“{round.clueText}”</Text>
-        ) : (
-          <Text style={[s.muted, { textAlign: 'center' }]}>
-            {pickingTarget
-              ? 'Kadranı sürükleyerek gizli hedefi yerleştir, sonra ipucunu yaz.'
-              : isMindReader
-                ? 'İpucunu yaz ve süreyi başlat!'
-                : `${mindReader?.displayName} ipucunu düşünüyor…`}
+      {!round.clueText && !isMindReader ? (
+        // the dial stays hidden until the word is in — no peeking at the Mind Reader's work
+        <Card style={{ alignItems: 'center' }}>
+          <Text style={{ fontSize: 34 }}>🧠</Text>
+          <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>
+            {room.settings.targetMode === 'manual'
+              ? `${mindReader?.avatar} ${mindReader?.displayName} kelimeyi ve gizli hedefi seçiyor…`
+              : `${mindReader?.avatar} ${mindReader?.displayName} kelimesini seçiyor…`}
           </Text>
-        )}
-        <Dial
-          value={pickingTarget ? chosenTarget : locked ? round.lockedNeedlePosition! : game.needle}
-          leftLabel={round.conceptLeftLabel}
-          rightLabel={round.conceptRightLabel}
-          target={pickingTarget ? chosenTarget : isMindReader ? game.hiddenTarget : null}
-          onChange={
-            pickingTarget
-              ? setChosenTarget
-              : !isMindReader && !locked && round.clueText
-                ? game.actions.moveNeedle
-                : undefined
-          }
-          disabled={pickingTarget ? false : isMindReader || locked || !round.clueText}
-          locked={locked}
-        />
-        {round.clueText && !locked && <RoundTimer round={round} totalSeconds={room.settings.roundTimeSeconds} />}
-      </Card>
+          <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>
+            Kavram kartı: {round.conceptLeftLabel} ⟷ {round.conceptRightLabel}
+          </Text>
+        </Card>
+      ) : (
+        <Card>
+          <Text style={s.clueLabel}>İPUCU</Text>
+          {round.clueText ? (
+            <Text style={s.clueText}>“{round.clueText}”</Text>
+          ) : (
+            <Text style={[s.muted, { textAlign: 'center' }]}>
+              {pickingTarget
+                ? 'Kadranı sürükleyerek gizli hedefi yerleştir, sonra ipucunu yaz.'
+                : 'İpucunu yaz ve süreyi başlat!'}
+            </Text>
+          )}
+          <Dial
+            value={pickingTarget ? chosenTarget : locked ? round.lockedNeedlePosition! : game.needle}
+            leftLabel={round.conceptLeftLabel}
+            rightLabel={round.conceptRightLabel}
+            target={pickingTarget ? chosenTarget : isMindReader ? game.hiddenTarget : null}
+            onChange={
+              pickingTarget
+                ? setChosenTarget
+                : canDrag && !locked && round.clueText
+                  ? game.actions.moveNeedle
+                  : undefined
+            }
+            disabled={pickingTarget ? false : !canDrag || locked || !round.clueText}
+            locked={locked}
+          />
+          {round.clueText && !locked && !canDrag && !isMindReader && (
+            <Text style={[s.muted, { textAlign: 'center', marginTop: 8 }]}>
+              👀 İbreyi {mindReader?.displayName}'in takımı oynatıyor — kilitlenince sol/sağ bonus tahmini sende!
+            </Text>
+          )}
+          {round.clueText && !locked && <RoundTimer round={round} totalSeconds={room.settings.roundTimeSeconds} />}
+        </Card>
+      )}
 
       {isMindReader && (!round.clueText || canGiveAnotherClue) && (
         <Card>
@@ -513,7 +556,7 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
         )
       ) : (
         round.clueText &&
-        !isMindReader && <BigButton label="İBREYİ KİLİTLE 🔒" color={COLORS.green} onPress={game.actions.lockNeedle} />
+        canDrag && <BigButton label="İBREYİ KİLİTLE 🔒" color={COLORS.green} onPress={game.actions.lockNeedle} />
       )}
 
       <Card>
@@ -533,10 +576,18 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
 
 function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoomState; round: ClientRound }) {
   const me = useMe(game);
+  const [myVote, setMyVote] = useState<string | null>(null);
   const result = game.lastResult;
   if (!result) return null;
 
-  const spy = result.spyPlayerId ? room.players.find((p) => p.id === result.spyPlayerId) : null;
+  const voteResult = game.spyVoteResult;
+  const spyId = voteResult?.spyPlayerId ?? result.spyPlayerId;
+  const spy = spyId ? room.players.find((p) => p.id === spyId) : null;
+  const voting = room.status === 'spy_vote';
+  const connectedCount = room.players.filter((p) => p.connected).length;
+  const correctVoters = voteResult
+    ? room.players.filter((p) => voteResult.correctVoterIds.includes(p.id))
+    : [];
   const mindReader = room.players.find((p) => p.id === round.mindReaderPlayerId);
   const mrTeam = room.teams.find((t) => t.id === mindReader?.teamId);
   const mrAward = result.scoreAwarded.find((a) => a.teamId === mrTeam?.id);
@@ -571,14 +622,50 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
           </Text>
         )}
       </Card>
-      {room.settings.spyRoleEnabled && (
-        <Card style={{ backgroundColor: COLORS.ink, alignItems: 'center' }}>
-          <Text style={{ color: '#fff', fontWeight: '800' }}>
-            {spy ? `🕵️ Casus ${spy.avatar} ${spy.displayName} idi! Fark ettiniz mi?` : '🚨 Bu tur casus yoktu (Casus Paniği oynandı).'}
+      {voting && (
+        <Card>
+          <Text style={s.h2}>🕵️ Casus Kimdi?</Text>
+          <Text style={[s.muted, { marginBottom: 10 }]}>
+            Doğru bilenin takımı +1 puan kazanır · {round.spyVoteCount}/{connectedCount} oy kullanıldı
           </Text>
+          {myVote ? (
+            <Text style={[s.muted, { textAlign: 'center' }]}>🗳️ Oyunu kullandın — diğer oyuncular bekleniyor…</Text>
+          ) : (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              {room.players
+                .filter((p) => p.id !== game.playerId)
+                .map((p) => (
+                  <TouchableOpacity
+                    key={p.id}
+                    style={s.voteOption}
+                    onPress={() => {
+                      setMyVote(p.id);
+                      game.actions.submitSpyVote(p.id);
+                    }}
+                  >
+                    <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
+                    <Text style={{ fontWeight: '800', color: COLORS.ink }}>{p.displayName}</Text>
+                  </TouchableOpacity>
+                ))}
+            </View>
+          )}
         </Card>
       )}
-      {me?.isHost && (
+      {!voting && room.settings.spyRoleEnabled && (
+        <Card style={{ backgroundColor: COLORS.ink, alignItems: 'center' }}>
+          <Text style={{ color: '#fff', fontWeight: '800' }}>
+            {spy ? `🕵️ Casus ${spy.avatar} ${spy.displayName} idi!` : '🚨 Bu tur casus yoktu (Casus Paniği oynandı).'}
+          </Text>
+          {spy && voteResult && (
+            <Text style={{ color: '#cfc4f4', fontSize: 13, marginTop: 6, textAlign: 'center' }}>
+              {correctVoters.length > 0
+                ? `✅ Doğru bilenler: ${correctVoters.map((p) => p.displayName).join(', ')} (takımlarına +1)`
+                : '❌ Kimse casusu bilemedi!'}
+            </Text>
+          )}
+        </Card>
+      )}
+      {!voting && me?.isHost && (
         <BigButton
           label={round.roundNumber >= room.totalRounds ? 'SONUÇLARI GÖSTER 🏁' : 'SIRADAKİ TUR ▶️'}
           onPress={game.actions.nextRound}
@@ -723,6 +810,25 @@ const s = StyleSheet.create({
     borderRadius: 999,
     paddingVertical: 4,
     paddingHorizontal: 10,
+  },
+  voteOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 3,
+    borderColor: '#e4defa',
+    borderRadius: 999,
+    backgroundColor: '#faf8ff',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  settingHint: {
+    fontSize: 12,
+    color: COLORS.inkSoft,
+    marginTop: 4,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#efeafd',
   },
   skipBtn: {
     alignSelf: 'center',

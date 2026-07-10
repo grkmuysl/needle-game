@@ -8,6 +8,7 @@ import {
   type PlayerRole,
   type RoomSettings,
   type RoundResultPayload,
+  type SpyVoteResultPayload,
   type WheelSpinResultPayload,
 } from '@needle/shared';
 
@@ -26,6 +27,7 @@ export interface GameClient {
   needle: number;
   chat: ChatMessageReceivedPayload[];
   lastResult: RoundResultPayload | null;
+  spyVoteResult: SpyVoteResultPayload | null;
   wheel: WheelSpinResultPayload | null;
   error: string | null;
   actions: {
@@ -39,6 +41,7 @@ export interface GameClient {
     moveNeedle: (pos: number) => void;
     lockNeedle: () => void;
     submitOpposingGuess: (side: 'left' | 'right') => void;
+    submitSpyVote: (suspectId: string) => void;
     useJoker: (cardId: string) => void;
     sendChat: (message: string) => void;
     nextRound: () => void;
@@ -73,6 +76,7 @@ export function useGame(): GameClient {
   const [needle, setNeedle] = useState(50);
   const [chat, setChat] = useState<ChatMessageReceivedPayload[]>([]);
   const [lastResult, setLastResult] = useState<RoundResultPayload | null>(null);
+  const [spyVoteResult, setSpyVoteResult] = useState<SpyVoteResultPayload | null>(null);
   const [wheel, setWheel] = useState<WheelSpinResultPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -127,6 +131,7 @@ export function useGame(): GameClient {
       setHiddenTarget(null);
       setMyRole(null);
       setLastResult(null);
+      setSpyVoteResult(null);
       setWheel(null);
       setNeedle(50);
     });
@@ -134,6 +139,7 @@ export function useGame(): GameClient {
     socket.on(EVENTS.YOUR_ROLE, ({ role }) => setMyRole(role));
     socket.on(EVENTS.NEEDLE_MOVED, ({ newPosition }) => setNeedle(newPosition));
     socket.on(EVENTS.ROUND_RESULT, (result: RoundResultPayload) => setLastResult(result));
+    socket.on(EVENTS.SPY_VOTE_RESULT, (result: SpyVoteResultPayload) => setSpyVoteResult(result));
     socket.on(EVENTS.WHEEL_SPIN_RESULT, (payload: WheelSpinResultPayload) => setWheel(payload));
     socket.on(EVENTS.CHAT_MESSAGE_RECEIVED, (msg: ChatMessageReceivedPayload) =>
       setChat((prev) => [...prev.slice(-99), msg]),
@@ -178,6 +184,8 @@ export function useGame(): GameClient {
       lockNeedle: () => socketRef.current?.emit(EVENTS.LOCK_NEEDLE, { roomCode }),
       submitOpposingGuess: (side: 'left' | 'right') =>
         socketRef.current?.emit(EVENTS.SUBMIT_OPPOSING_GUESS, { roomCode, side }),
+      submitSpyVote: (suspectId: string) =>
+        socketRef.current?.emit(EVENTS.SUBMIT_SPY_VOTE, { roomCode, suspectId }),
       useJoker: (cardId: string) => socketRef.current?.emit(EVENTS.USE_JOKER_CARD, { roomCode, cardId }),
       sendChat: (message: string) => socketRef.current?.emit(EVENTS.SEND_CHAT_MESSAGE, { roomCode, message }),
       nextRound: () => socketRef.current?.emit(EVENTS.NEXT_ROUND, { roomCode }),
@@ -197,6 +205,7 @@ export function useGame(): GameClient {
     needle,
     chat,
     lastResult,
+    spyVoteResult,
     wheel,
     error,
     actions: { ...actions, moveNeedle: moveNeedleThrottled },

@@ -20,6 +20,7 @@ export const EVENTS = {
   SUBMIT_OPPOSING_GUESS: 'submit_opposing_guess',
   USE_JOKER_CARD: 'use_joker_card',
   SEND_CHAT_MESSAGE: 'send_chat_message',
+  SUBMIT_SPY_VOTE: 'submit_spy_vote', // end-of-round vote on who the spy was
   NEXT_ROUND: 'next_round', // host advances from reveal to the next round
   PLAY_AGAIN: 'play_again', // host resets a finished game back to the lobby
   UPDATE_SETTINGS: 'update_settings', // host edits room settings while in the lobby
@@ -37,6 +38,7 @@ export const EVENTS = {
   NEEDLE_MOVED: 'needle_moved',
   WHEEL_SPIN_RESULT: 'wheel_spin_result', // sent per-socket to members of one team
   ROUND_RESULT: 'round_result',
+  SPY_VOTE_RESULT: 'spy_vote_result',
   CHAT_MESSAGE_RECEIVED: 'chat_message_received',
   ERROR: 'error_event',
 } as const;
@@ -113,6 +115,11 @@ export interface SwitchTeamPayload {
   teamId: string;
 }
 
+export interface SubmitSpyVotePayload {
+  roomCode: string;
+  suspectId: string;
+}
+
 // ---- Server → Client payloads ----
 
 export interface RoomCreatedPayload {
@@ -165,13 +172,24 @@ export interface RoundResultPayload {
   hiddenTarget: number;
   lockedNeedlePosition: number;
   scoreAwarded: ScoreAward[];
+  /** null while a spy vote is pending — the identity arrives in spy_vote_result */
   spyPlayerId: string | null;
+  /** true when the room moves to the spy_vote phase before the spy is revealed */
+  spyVotePending: boolean;
   opposingGuessCorrect: boolean | null;
   /** true if the time-pressure decay capped the max score this round */
   timeDecayApplied: boolean;
   /** streak bonus points included in scoreAwarded, for the reveal UI */
   streakBonus: ScoreAward[];
   ringLabel: 'bullseye' | 'inner' | 'outer' | 'miss';
+}
+
+export interface SpyVoteResultPayload {
+  spyPlayerId: string;
+  votes: { voterId: string; suspectId: string }[];
+  correctVoterIds: string[];
+  /** +1 team point per correct voter, already applied to team scores */
+  awards: ScoreAward[];
 }
 
 export interface ChatMessageReceivedPayload {

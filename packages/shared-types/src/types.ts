@@ -4,6 +4,7 @@ export type RoomStatus =
   | 'round_intro'
   | 'clue_phase'
   | 'guessing_phase'
+  | 'spy_vote' // score is shown, spy not yet revealed — everyone votes on who it was
   | 'reveal_phase'
   | 'game_over';
 
@@ -75,6 +76,8 @@ export interface Round {
   opposingGuessSide: 'left' | 'right' | null; // bonus guess
   activeJokerCards: JokerAssignment[];
   scoreAwarded: ScoreAward[];
+  /** how many spy votes are in so far (who voted what stays server-side until the result) */
+  spyVoteCount: number;
   startedAt: number; // epoch ms of guessing-phase start, for timer decay calculations
   /** epoch ms when the guessing phase will force-lock (Freeze joker shortens it) */
   deadlineAt: number | null;

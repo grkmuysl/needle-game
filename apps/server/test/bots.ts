@@ -1,9 +1,9 @@
-/** Two self-playing guest bots for manual UI verification. Usage: tsx bots.ts <ROOMCODE> */
+/** Two self-playing guest bots for manual UI verification. Usage: tsx bots.ts <ROOMCODE> [serverUrl] */
 import { io, type Socket } from 'socket.io-client';
 
 const ROOM = process.argv[2];
 if (!ROOM) throw new Error('room code required');
-const URL = 'http://localhost:3001';
+const URL = process.argv[3] || 'http://localhost:3001';
 
 function bot(name: string, lockDelayMs: number | null) {
   const s: Socket = io(URL, { transports: ['websocket'] });
@@ -11,6 +11,7 @@ function bot(name: string, lockDelayMs: number | null) {
   let lockTimer: ReturnType<typeof setTimeout> | null = null;
   let actedThisRound = false;
   let guessedThisLock = false;
+  let votedThisRound = false;
 
   s.on('connect', () => s.emit('join_room', { roomCode: ROOM, displayName: name }));
   s.on('room_joined', ({ playerId }) => {
@@ -22,6 +23,7 @@ function bot(name: string, lockDelayMs: number | null) {
   s.on('round_started', () => {
     actedThisRound = false;
     guessedThisLock = false;
+    votedThisRound = false;
     if (lockTimer) clearTimeout(lockTimer);
   });
 
@@ -40,7 +42,13 @@ function bot(name: string, lockDelayMs: number | null) {
     const mr = roomState.players.find((p: any) => p.id === r.mindReaderPlayerId);
     const iAmMr = r.mindReaderPlayerId === myId;
 
-    if (roomState.status === 'guessing_phase' && r.clueText && r.lockedNeedlePosition === null && !iAmMr && !actedThisRound) {
+    // only the MR's teammates may guess (solo-team fallback: everyone)
+    const mrTeammates = roomState.players.filter(
+      (p: any) => p.teamId === mr?.teamId && p.id !== mr?.id && p.connected,
+    );
+    const mayGuess = !iAmMr && (mrTeammates.length === 0 || me?.teamId === mr?.teamId);
+
+    if (roomState.status === 'guessing_phase' && r.clueText && r.lockedNeedlePosition === null && mayGuess && !actedThisRound) {
       actedThisRound = true;
       setTimeout(() => {
         s.emit('send_chat_message', { roomCode: ROOM, message: 'Bence 60 civarı olmalı 🤔' });
@@ -61,9 +69,16 @@ function bot(name: string, lockDelayMs: number | null) {
       guessedThisLock = true;
       setTimeout(() => s.emit('submit_opposing_guess', { roomCode: ROOM, side: Math.random() > 0.5 ? 'left' : 'right' }), 2000);
     }
+
+    if (roomState.status === 'spy_vote' && !votedThisRound) {
+      votedThisRound = true;
+      const suspects = roomState.players.filter((p: any) => p.id !== myId);
+      const pick = suspects[Math.floor(Math.random() * suspects.length)];
+      setTimeout(() => s.emit('submit_spy_vote', { roomCode: ROOM, suspectId: pick.id }), 1500);
+    }
   });
 }
 
-bot('AyşeBot', 12000); // this bot locks the needle 12s after the clue
+bot('AyşeBot', 12000); // this bot locks the needle 12s after the clue (when it may guess)
 bot('MehmetBot', null);
 console.log(`bots connecting to room ${ROOM}…`);

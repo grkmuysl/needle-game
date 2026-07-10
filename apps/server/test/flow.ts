@@ -216,15 +216,24 @@ async function main(): Promise<void> {
   guessers[0].socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: created.roomCode, clueText: 'hile' });
   assert((await clueErrP).code === 'not_mind_reader', 'non-mind-reader cannot submit a clue');
 
+  // needle rights: only the Mind Reader's teammates may drag/lock (2v2 → exactly one teammate)
+  const teamOf = (c: TestClient) => cluePhase.players.find((p) => p.id === c.playerId)?.teamId;
+  const mover = guessers.find((g) => teamOf(g) === teamOf(mr))!;
+  const opponentGuesser = guessers.find((g) => teamOf(g) !== teamOf(mr))!;
+
   const target = mr.hiddenTarget!;
   const lockPos = Math.min(100, target + 4); // aim for the inner ring deterministically
-  const movedP = once<{ newPosition: number }>(guessers[1].socket, EVENTS.NEEDLE_MOVED);
-  guessers[0].socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: created.roomCode, newPosition: lockPos });
-  assert((await movedP).newPosition === lockPos, 'needle move broadcast live');
+  const movedP = once<{ newPosition: number }>(opponentGuesser.socket, EVENTS.NEEDLE_MOVED);
+  mover.socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: created.roomCode, newPosition: lockPos });
+  assert((await movedP).newPosition === lockPos, "mind reader's teammate can move the needle");
+
+  const wrongTeamP = once<{ code: string }>(opponentGuesser.socket, EVENTS.ERROR);
+  opponentGuesser.socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: created.roomCode, newPosition: 10 });
+  assert((await wrongTeamP).code === 'wrong_team', 'opposing team cannot move the needle');
 
   const state = await new Promise<ClientRoomState>((resolve) => {
-    guessers[0].socket.emit(EVENTS.LOCK_NEEDLE, {});
-    guessers[0].socket.once(EVENTS.ROOM_STATE_UPDATE, ({ roomState }: { roomState: ClientRoomState }) => resolve(roomState));
+    mover.socket.emit(EVENTS.LOCK_NEEDLE, {});
+    mover.socket.once(EVENTS.ROOM_STATE_UPDATE, ({ roomState }: { roomState: ClientRoomState }) => resolve(roomState));
   });
   assert(state.currentRound?.lockedNeedlePosition === lockPos, 'needle locked at chosen position');
 
@@ -248,7 +257,32 @@ async function main(): Promise<void> {
   assert(mrAward?.points === expected.totalPoints, `ring scoring correct (${result.ringLabel} → ${mrAward?.points} pts)`);
   const expectCorrect = target < lockPos;
   assert(result.opposingGuessCorrect === expectCorrect, `opposing 'left' guess evaluated (${result.opposingGuessCorrect})`);
-  assert(result.spyPlayerId === spies[0].playerId, 'spy identity revealed only at reveal');
+  assert(result.spyVotePending === true && result.spyPlayerId === null, 'spy identity withheld until the vote');
+
+  console.log('\n— Spy vote —');
+  const spy = spies[0];
+  const selfVoteErrP = once<{ code: string }>(spy.socket, EVENTS.ERROR);
+  spy.socket.emit(EVENTS.SUBMIT_SPY_VOTE, { roomCode: created.roomCode, suspectId: spy.playerId });
+  assert((await selfVoteErrP).code === 'self_vote', 'self-vote is rejected');
+
+  const voteResultP = once<{
+    spyPlayerId: string;
+    correctVoterIds: string[];
+    awards: { teamId: string; points: number }[];
+  }>(host.socket, EVENTS.SPY_VOTE_RESULT);
+  for (const c of all) {
+    // everyone else knows (it's a test) and votes the spy; the spy deflects onto the mind reader
+    const suspectId = c === spy ? mr.playerId : spy.playerId;
+    c.socket.emit(EVENTS.SUBMIT_SPY_VOTE, { roomCode: created.roomCode, suspectId });
+  }
+  const voteResult = await voteResultP;
+  assert(voteResult.spyPlayerId === spy.playerId, 'spy revealed after the vote');
+  assert(voteResult.correctVoterIds.length === 3, `three correct voters (${voteResult.correctVoterIds.length})`);
+  assert(
+    voteResult.awards.reduce((s, a) => s + a.points, 0) === 3,
+    '+1 team point per correct voter awarded',
+  );
+  // server is now in reveal_phase — the next_round below proves it
 
   console.log('\n— Round rotation to game over —');
   let round = 1;
@@ -259,14 +293,18 @@ async function main(): Promise<void> {
     const next = await nextP;
     round = next.roundNumber;
     const nextMr = all.find((c) => c.playerId === next.mindReaderPlayerId)!;
-    await waitForStatus(host.socket, 'clue_phase');
+    const loopState = await waitForStatus(host.socket, 'clue_phase');
     nextMr.socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: created.roomCode, clueText: `tur${round}` });
-    const someGuesser = all.find((c) => c !== nextMr)!;
+    const mrTeamId = loopState.players.find((p) => p.id === next.mindReaderPlayerId)?.teamId;
+    const teammate = all.find(
+      (c) => c !== nextMr && loopState.players.find((p) => p.id === c.playerId)?.teamId === mrTeamId,
+    )!;
     await new Promise((r) => setTimeout(r, 100));
-    someGuesser.socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: created.roomCode, newPosition: 50 });
+    teammate.socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: created.roomCode, newPosition: 50 });
     await new Promise((r) => setTimeout(r, 100));
-    someGuesser.socket.emit(EVENTS.LOCK_NEEDLE, {});
+    teammate.socket.emit(EVENTS.LOCK_NEEDLE, {});
     await once(host.socket, EVENTS.ROUND_RESULT, 30_000);
+    await waitForStatus(host.socket, 'reveal_phase'); // spy vote window auto-resolves (600ms in tests)
   }
   const overP = waitForStatus(host.socket, 'game_over');
   host.socket.emit(EVENTS.NEXT_ROUND, {});
@@ -385,10 +423,14 @@ async function main(): Promise<void> {
   assert((await noTargetErrP).code === 'target_required', 'manual mode: clue without a target is rejected');
 
   mr3.socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: room3.roomCode, clueText: 'oyuncak araba', targetPosition: 40 });
-  await waitForStatus(h3.socket, 'guessing_phase');
+  const manualState = await waitForStatus(h3.socket, 'guessing_phase');
   assert(mr3.hiddenTarget === 40, `mind reader's chosen target (40) confirmed back (${mr3.hiddenTarget})`);
 
-  const guesser3 = trio.find((c) => c !== mr3)!;
+  // needle rights: MR's teammate if there is one, otherwise anyone (solo-team fallback)
+  const mr3TeamId = manualState.players.find((p) => p.id === mr3.playerId)?.teamId;
+  const guesser3 =
+    trio.find((c) => c !== mr3 && manualState.players.find((p) => p.id === c.playerId)?.teamId === mr3TeamId) ??
+    trio.find((c) => c !== mr3)!;
   guesser3.socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: room3.roomCode, newPosition: 44 });
   await new Promise((r) => setTimeout(r, 100));
   const manualResultP = once<RoundResultPayload>(h3.socket, EVENTS.ROUND_RESULT, 30_000);

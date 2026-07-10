@@ -81,8 +81,14 @@ Oyun tek servis olarak Railway'de yayında: **https://needle-game-production.up.
 
 ## Oyun Kuralları (özet)
 
-- **Akıl Okuyucu** gizli hedefi görür, tek kelimelik ipucu verir; diğer herkes
-  ortak ibreyi sürükleyip kilitler. Halka puanlaması: ±2 → 4p, ±6 → 2p, ±12 → 1p.
+- **Akıl Okuyucu** gizli hedefi görür ve tek kelimelik ipucu verir; ipucu gelene
+  kadar diğer oyuncular kadranı görmez ("kelime seçiliyor" ekranı). İbreyi yalnızca
+  **Akıl Okuyucu'nun takım arkadaşları** sürükleyip kilitler (takımda başka kimse
+  yoksa herkes tahmin eder); rakip takım izler ve sol/sağ bonus tahmini yapar.
+  Halka puanlaması: ±2 → 4p, ±6 → 2p, ±12 → 1p.
+- **Casus oylaması:** tur skoru gösterildikten sonra, casus açıklanmadan önce
+  herkes "casus kimdi?" oylaması yapar — doğru bilen her oyuncu takımına +1
+  kazandırır; sonra casus açıklanır.
 - **Gizli Hedef modu** (oda ayarı): "Rastgele"de hedefi oyun verir, Akıl Okuyucu
   ona uygun kelime bulur; "Akıl Okuyucu Seçer"de ise kelimeyi de hedef konumunu da
   Akıl Okuyucu belirler (örn. "oyuncak araba" deyip ibreyi 40'a yerleştirir).
