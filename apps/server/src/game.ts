@@ -2,7 +2,6 @@ import { randomUUID, randomInt, randomBytes } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 import {
   AVATARS,
-  CONCEPT_CARDS,
   DEFAULT_SETTINGS,
   EVENTS,
   FREEZE_SECONDS,
@@ -33,6 +32,7 @@ import {
   type UseJokerCardPayload,
   type MoveNeedlePayload,
 } from '@needle/shared';
+import { getEnabledConcepts } from './db';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 const INTRO_MS = Number(process.env.NEEDLE_INTRO_MS) || 5000; // role reveal + wheel animation window
@@ -217,7 +217,7 @@ export class GameServer {
         roundHistory: [],
         totalRounds: 0,
       },
-      deck: shuffle(CONCEPT_CARDS),
+      deck: shuffle(getEnabledConcepts()),
       mindReaderOrder: [],
       sockets: new Map([[host.id, socket.id]]),
       spyVotes: new Map(),
@@ -344,7 +344,7 @@ export class GameServer {
     this.clearPhaseTimer(room);
     if (room.state.currentRound) room.state.roundHistory.push(room.state.currentRound);
 
-    if (room.deck.length === 0) room.deck = shuffle(CONCEPT_CARDS);
+    if (room.deck.length === 0) room.deck = shuffle(getEnabledConcepts());
     const concept = room.deck.pop()!;
 
     const { targetRangeMin: min, targetRangeMax: max } = room.state.settings;
@@ -727,7 +727,7 @@ export class GameServer {
       team.score = 0;
       team.streak = 0;
     }
-    room.deck = shuffle(CONCEPT_CARDS);
+    room.deck = shuffle(getEnabledConcepts());
     this.broadcastState(room);
   }
 

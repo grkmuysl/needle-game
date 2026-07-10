@@ -5,17 +5,58 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server } from 'socket.io';
 import { GameServer } from './game';
+import { addConcept, deleteConcept, initDb, listConcepts, updateConcept } from './db';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 export function createApp(): { httpServer: http.Server; io: Server } {
+  initDb();
   const app = express();
+  app.use(express.json());
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true, name: 'needle-game-server' });
   });
 
+  // ---- question management API (admin) ----
+  const adminKey = process.env.ADMIN_KEY || 'dev-admin-key';
+  const requireAdmin: express.RequestHandler = (req, res, next) => {
+    if (req.header('x-admin-key') === adminKey) return next();
+    res.status(401).json({ error: 'unauthorized' });
+  };
+
+  app.get('/api/concepts', requireAdmin, (_req, res) => {
+    res.json(listConcepts());
+  });
+
+  app.post('/api/concepts', requireAdmin, (req, res) => {
+    const row = addConcept(req.body?.left, req.body?.right);
+    if (!row) return res.status(400).json({ error: 'left/right zorunlu (1-60 karakter)' });
+    res.status(201).json(row);
+  });
+
+  app.put('/api/concepts/:id', requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'geçersiz id' });
+    const row = updateConcept(id, req.body ?? {});
+    if (!row) return res.status(req.body && Object.keys(req.body).length ? 400 : 404).json({ error: 'bulunamadı veya geçersiz alanlar' });
+    res.json(row);
+  });
+
+  app.delete('/api/concepts/:id', requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || !deleteConcept(id)) return res.status(404).json({ error: 'bulunamadı' });
+    res.json({ ok: true });
+  });
+
+  // admin UI (the page itself is public; every API call it makes needs the key)
+  app.get('/admin', (_req, res) => {
+    res.sendFile(path.resolve(here, '../admin/index.html'));
+  });
+
   // Single-service deploy: if the web guest app has been built, serve it from
   // this process too — same origin for HTTP and Socket.IO, no CORS headaches.
-  const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web-guest/dist');
+  const webDist = path.resolve(here, '../../web-guest/dist');
   if (fs.existsSync(webDist)) {
     app.use(express.static(webDist));
     app.get('*', (_req, res) => res.sendFile(path.join(webDist, 'index.html')));

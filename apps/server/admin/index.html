@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>The Needle — Soru Yönetimi</title>
+<style>
+  :root {
+    --bg1:#2b1a54; --bg2:#4a2385; --ink:#2d2350; --ink-soft:#6f65a0;
+    --warm:#ff6b35; --cool:#00b4d8; --accent:#ffd23f; --green:#2ec4b6; --red:#e63946;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; font-family:'Segoe UI',system-ui,sans-serif; }
+  body { background:linear-gradient(160deg,var(--bg1),var(--bg2)); min-height:100vh; color:#fff; padding:20px 16px 60px; }
+  .wrap { max-width:760px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
+  h1 { text-align:center; font-size:24px; }
+  h1 small { display:block; font-size:11px; letter-spacing:2px; color:#cfc4f4; }
+  .card { background:#fff; color:var(--ink); border-radius:18px; padding:16px; box-shadow:0 10px 30px rgba(20,8,60,.35); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  input { flex:1; min-width:140px; border:3px solid #e4defa; border-radius:12px; padding:10px 12px; font-size:15px; font-weight:600; color:var(--ink); background:#faf8ff; outline:none; }
+  input:focus { border-color:var(--cool); }
+  button { border:none; border-radius:12px; padding:10px 16px; font-weight:800; cursor:pointer; font-size:14px; }
+  .btn-main { background:linear-gradient(135deg,var(--warm),#ff9f1c); color:#fff; }
+  .btn-cool { background:linear-gradient(135deg,var(--cool),#0077b6); color:#fff; }
+  .btn-ghost { background:#ece7fb; color:var(--ink-soft); }
+  .btn-danger { background:var(--red); color:#fff; }
+  .muted { color:var(--ink-soft); font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th,td { padding:8px 6px; text-align:left; border-bottom:1px solid #efeafd; vertical-align:middle; }
+  th { font-size:11px; letter-spacing:1px; color:var(--ink-soft); text-transform:uppercase; }
+  tr.disabled td { opacity:.45; }
+  .pole-l { color:var(--warm); font-weight:800; }
+  .pole-r { color:#0077b6; font-weight:800; }
+  .pill { border-radius:999px; padding:5px 11px; font-size:12px; }
+  .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 20px; border-radius:999px; font-weight:700; font-size:13px; display:none; }
+  #login-card { text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎯 The Needle<small>SORU YÖNETİMİ</small></h1>
+
+  <div class="card" id="login-card">
+    <p class="muted" style="margin-bottom:10px">Soruları görmek ve düzenlemek için yönetici anahtarını gir.</p>
+    <div class="row">
+      <input id="key" type="password" placeholder="Yönetici anahtarı" />
+      <button class="btn-cool" onclick="connect()">BAĞLAN 🔑</button>
+    </div>
+  </div>
+
+  <div class="card" id="add-card" style="display:none">
+    <p class="muted" style="margin-bottom:8px">Yeni soru — sol kutup 0'a, sağ kutup 100'e denk gelir.</p>
+    <div class="row">
+      <input id="new-left" placeholder="Sol kutup (örn: En Kötü Hediye)" maxlength="60" />
+      <input id="new-right" placeholder="Sağ kutup (örn: En İyi Hediye)" maxlength="60" />
+      <button class="btn-main" onclick="add()">EKLE ➕</button>
+    </div>
+  </div>
+
+  <div class="card" id="list-card" style="display:none">
+    <p class="muted" id="count" style="margin-bottom:8px"></p>
+    <table>
+      <thead><tr><th>#</th><th>Sol (0)</th><th>Sağ (100)</th><th></th><th></th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let KEY = localStorage.getItem('needle_admin_key') || '';
+if (KEY) { $('key').value = KEY; connect(); }
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(t._h);
+  t._h = setTimeout(() => (t.style.display = 'none'), 2600);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { 'x-admin-key': KEY, 'content-type': 'application/json', ...(opts.headers || {}) },
+  });
+  if (res.status === 401) { toast('❌ Anahtar geçersiz'); throw new Error('unauthorized'); }
+  if (!res.ok) { const e = await res.json().catch(() => ({})); toast('❌ ' + (e.error || res.status)); throw new Error('api'); }
+  return res.json();
+}
+
+async function connect() {
+  KEY = $('key').value.trim();
+  try {
+    const list = await api('/api/concepts');
+    localStorage.setItem('needle_admin_key', KEY);
+    $('login-card').style.display = 'none';
+    $('add-card').style.display = 'block';
+    $('list-card').style.display = 'block';
+    render(list);
+  } catch {}
+}
+
+function render(list) {
+  $('count').textContent = `${list.length} soru · ${list.filter((c) => c.enabled).length} aktif — kapalı sorular oyunda çıkmaz`;
+  $('rows').innerHTML = list.map((c) => `
+    <tr class="${c.enabled ? '' : 'disabled'}">
+      <td class="muted">${c.id}</td>
+      <td class="pole-l">${esc(c.left)}</td>
+      <td class="pole-r">${esc(c.right)}</td>
+      <td><button class="pill ${c.enabled ? 'btn-ghost' : 'btn-cool'}" onclick="toggle(${c.id}, ${!c.enabled})">${c.enabled ? 'Kapat' : 'Aç'}</button></td>
+      <td><button class="pill btn-ghost" onclick="editRow(${c.id}, '${escq(c.left)}', '${escq(c.right)}')">Düzenle</button></td>
+      <td><button class="pill btn-danger" onclick="del(${c.id})">Sil</button></td>
+    </tr>`).join('');
+}
+
+const esc = (s) => s.replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+const escq = (s) => esc(s).replace(/'/g, "\\'");
+
+async function refresh() { render(await api('/api/concepts')); }
+
+async function add() {
+  const left = $('new-left').value.trim();
+  const right = $('new-right').value.trim();
+  if (!left || !right) return toast('İki kutup da gerekli');
+  await api('/api/concepts', { method: 'POST', body: JSON.stringify({ left, right }) });
+  $('new-left').value = ''; $('new-right').value = '';
+  toast('✅ Soru eklendi');
+  refresh();
+}
+
+async function toggle(id, enabled) {
+  await api('/api/concepts/' + id, { method: 'PUT', body: JSON.stringify({ enabled }) });
+  toast(enabled ? '✅ Soru açıldı' : '💤 Soru kapatıldı');
+  refresh();
+}
+
+async function editRow(id, left, right) {
+  const newLeft = prompt('Sol kutup (0):', left);
+  if (newLeft === null) return;
+  const newRight = prompt('Sağ kutup (100):', right);
+  if (newRight === null) return;
+  await api('/api/concepts/' + id, { method: 'PUT', body: JSON.stringify({ left: newLeft, right: newRight }) });
+  toast('✅ Güncellendi');
+  refresh();
+}
+
+async function del(id) {
+  if (!confirm('#' + id + ' silinsin mi? (Kalıcı — genelde "Kapat" yeterlidir)')) return;
+  await api('/api/concepts/' + id, { method: 'DELETE' });
+  toast('🗑️ Silindi');
+  refresh();
+}
+</script>
+</body>
+</html>

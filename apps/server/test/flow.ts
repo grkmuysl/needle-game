@@ -121,7 +121,46 @@ async function main(): Promise<void> {
     c.socket.on(EVENTS.YOUR_ROLE, ({ role }: { role: string }) => (c.role = role));
   });
 
-  console.log('— Room creation & joining —');
+  console.log('— Question API —');
+  const adminHeaders = { 'x-admin-key': 'test-key', 'content-type': 'application/json' };
+  assert((await fetch(`${url}/api/concepts`)).status === 401, 'admin API rejects a missing key');
+  const seeded = (await (await fetch(`${url}/api/concepts`, { headers: adminHeaders })).json()) as { id: number }[];
+  assert(Array.isArray(seeded) && seeded.length >= 30, `question pool seeded from bundled deck (${seeded.length})`);
+
+  const createdQ = (await (
+    await fetch(`${url}/api/concepts`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ left: 'Test Sol', right: 'Test Sağ' }),
+    })
+  ).json()) as { id: number; left: string; enabled: boolean };
+  assert(createdQ.id > 0 && createdQ.left === 'Test Sol' && createdQ.enabled, 'question created via API');
+
+  const disabledQ = (await (
+    await fetch(`${url}/api/concepts/${createdQ.id}`, {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({ enabled: false }),
+    })
+  ).json()) as { enabled: boolean };
+  assert(disabledQ.enabled === false, 'question can be disabled');
+
+  assert(
+    (await fetch(`${url}/api/concepts/${createdQ.id}`, { method: 'DELETE', headers: adminHeaders })).status === 200,
+    'question deleted',
+  );
+  assert(
+    (
+      await fetch(`${url}/api/concepts`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ left: '', right: 'x' }),
+      })
+    ).status === 400,
+    'blank labels rejected',
+  );
+
+  console.log('\n— Room creation & joining —');
   const createdP = once<{ roomCode: string; playerId: string; roomState: ClientRoomState }>(host.socket, EVENTS.ROOM_CREATED);
   host.socket.emit(EVENTS.CREATE_ROOM, { hostDisplayName: 'Host', settings: { ...DEFAULT_SETTINGS }, avatar: '🦄' });
   const created = await createdP;

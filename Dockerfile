@@ -1,5 +1,6 @@
 # The Needle — single-service image: Socket.IO game server + built web guest app
-FROM node:22-alpine
+# node >= 24: built-in node:sqlite without flags (question pool database)
+FROM node:24-alpine
 
 WORKDIR /app
 

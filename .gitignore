@@ -5,6 +5,9 @@ build/
 *.log
 .DS_Store
 
+# local question database
+apps/server/data/
+
 # React Native
 apps/mobile-host/android/app/build/
 apps/mobile-host/android/.gradle/
