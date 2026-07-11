@@ -1,6 +1,6 @@
 # 🎯 The Needle — Wavelength Tarzı Sosyal Parti Oyunu
 
-0–100'lük bir kadran, iki zıt kavram, tek ipucu — ve grubun içinde gizli bir **casus**.
+0–100'lük bir kadran, iki zıt kavram, tek ipucu — ve grubun içinde gizli bir **ajan**.
 Monorepo: paylaşılan tipler + Socket.IO sunucusu + web misafir uygulaması + React Native host uygulaması.
 
 ## Yapı
@@ -36,8 +36,8 @@ Aynı Wi-Fi'daki telefonlar `http://<makine-IP>:5173` üzerinden katılabilir
 ```bash
 npm run test:flow    # sunucuyu ayağa kaldırır, 4 istemciyle tam bir oyun oynar:
                      # oda kurma/katılma, lobi ayar düzenleme, tur akışı, puanlama,
-                     # casus ataması, tur atlama / ipucu zaman aşımı,
-                     # ve §6 güvenlik denetimi (hiddenTarget/spyPlayerId sızıntısı yok)
+                     # ajan ataması, tur atlama / ipucu zaman aşımı,
+                     # ve §6 güvenlik denetimi (hiddenTarget/agentPlayerId sızıntısı yok)
 npm run typecheck    # server + web tip kontrolü
 ```
 
@@ -114,16 +114,18 @@ yeniden başlatılmadan soru ekleyip çıkarabilirsin.
     kilitler. Herkes hedefe yakınlığına göre halka puanı alır (±2→4, ±6→2, ±12→1);
     hedefe **en yakın** olan puanını **2×** kapar, kelimeyi veren de en iyi
     tahmincinin halka puanı kadar (x) alır. Puanlar kişisel skor tablosunda birikir;
-    herkes bir kez kelimeyi verince en yüksek puanlı kazanır. Bu modda casus ve
+    herkes bir kez kelimeyi verince en yüksek puanlı kazanır. Bu modda ajan ve
     joker devre dışıdır.
 - **Akıl Okuyucu** gizli hedefi görür ve tek kelimelik ipucu verir; ipucu gelene
   kadar diğer oyuncular kadranı görmez ("kelime seçiliyor" ekranı). İbreyi yalnızca
   **Akıl Okuyucu'nun takım arkadaşları** sürükleyip kilitler (takımda başka kimse
   yoksa herkes tahmin eder); rakip takım izler ve sol/sağ bonus tahmini yapar.
   Halka puanlaması: ±2 → 4p, ±6 → 2p, ±12 → 1p.
-- **Casus oylaması:** her takımın **kendi casusu** olur. Tur skoru gösterildikten
-  sonra herkes yalnızca **kendi takımındaki** casusu oylar — doğru bilen oyuncu
-  takımına +1 kazandırır; sonra her takımın casusu açıklanır. Casus rolü açık bir
+- **Ajan rolü:** Akıl Okuyucu'nun takımında gizli bir **ajan** olur; gizli hedefin
+  **tam değerini bilir** ve takımını fark ettirmeden tam isabete çekmeye çalışır.
+  Tur skoru gösterildikten sonra **rakip takımdan rastgele bir oyuncuya** ajanı
+  oylama hakkı gider; rakip takım aralarında tartışıp bu oyuncu ajanı seçer. Doğru
+  bilirlerse rakip takım **+1**, ajanın takımı **−1** alır. Ajan rolü açık bir
   odanın başlaması için **en az 6 oyuncu** gerekir.
 - **Gizli Hedef modu** (oda ayarı): "Rastgele"de hedefi oyun verir, Akıl Okuyucu
   ona uygun kelime bulur; "Akıl Okuyucu Seçer"de ise kelimeyi de hedef konumunu da
@@ -131,7 +133,7 @@ yeniden başlatılmadan soru ekleyip çıkarabilirsin.
 - Kilitten önce **rakip takım** hedef ibrenin solunda mı sağında mı diye bonus
   tahmin yapar (+1).
 - Sürenin %75'i geçince maksimum puan İç Halka değerine düşer (zaman baskısı).
-- Tahminciler arasında gizli bir **Casus** olabilir (ayarlardan açılıp kapanır).
+- Akıl Okuyucu'nun takımında gizli bir **Ajan** olabilir (ayarlardan açılıp kapanır).
 - Tur başında takımlar **joker çarkından** kart kazanır (ayarlardan açılıp
   kapanır; anlamları lobideki "Jokerler ne işe yarar?" modalında yazar). Çark
   **takım-farkındalıklı**: her takıma yalnızca kullanabileceği kartlar düşer,

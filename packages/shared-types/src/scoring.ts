@@ -35,8 +35,8 @@ export const STREAK = {
 
 export const GAME_LIMITS = {
   minPlayers: 3,
-  /** spy role needs enough players for a per-team spy + a meaningful vote */
-  spyMinPlayers: 6,
+  /** agent role needs a hidden agent among ≥2 teammates + an opposing team to hunt them */
+  agentMinPlayers: 6,
   maxPlayers: 10,
   roomCodeLength: 4,
   maxClueLength: 40,
@@ -45,7 +45,7 @@ export const GAME_LIMITS = {
 } as const;
 
 export const DEFAULT_SETTINGS = {
-  spyRoleEnabled: true,
+  agentRoleEnabled: true,
   jokerCardsEnabled: true,
   roundTimeSeconds: 60,
   targetRangeMin: 10,

@@ -55,7 +55,7 @@ export default function App() {
           <PlayScreen game={game} room={room} round={room.currentRound} />
         )
       )}
-      {(room?.status === 'reveal_phase' || room?.status === 'spy_vote') && room.currentRound && (
+      {(room?.status === 'reveal_phase' || room?.status === 'agent_vote') && room.currentRound && (
         room.settings.gameMode === 'solo' ? (
           <SoloRevealScreen game={game} room={room} round={room.currentRound} />
         ) : (
@@ -368,11 +368,11 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
         {!solo && (
         <div className="toggle-row">
           <div>
-            <div className="label">🕵️ Casus Rolü</div>
+            <div className="label">🕵️ Ajan Rolü</div>
             <div className="sub">
-              Her takımın kendi casusu olur; herkes kendi takımının casusunu bulmaya çalışır.
-              {room.settings.spyRoleEnabled && room.players.length < GAME_LIMITS.spyMinPlayers && (
-                <strong style={{ color: '#ff6b35' }}> En az {GAME_LIMITS.spyMinPlayers} oyuncu gerekli!</strong>
+              Akıl Okuyucu'nun takımında gizli bir ajan olur; hedefi bilir ve takımını tam isabete çeker. Rakip takım ajanı bulmaya çalışır.
+              {room.settings.agentRoleEnabled && room.players.length < GAME_LIMITS.agentMinPlayers && (
+                <strong style={{ color: '#ff6b35' }}> En az {GAME_LIMITS.agentMinPlayers} oyuncu gerekli!</strong>
               )}
             </div>
           </div>
@@ -380,13 +380,13 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
             <label className="switch">
               <input
                 type="checkbox"
-                checked={room.settings.spyRoleEnabled}
-                onChange={(e) => game.actions.updateSettings({ spyRoleEnabled: e.target.checked })}
+                checked={room.settings.agentRoleEnabled}
+                onChange={(e) => game.actions.updateSettings({ agentRoleEnabled: e.target.checked })}
               />
               <span className="slider" />
             </label>
           ) : (
-            <strong>{room.settings.spyRoleEnabled ? 'AÇIK' : 'KAPALI'}</strong>
+            <strong>{room.settings.agentRoleEnabled ? 'AÇIK' : 'KAPALI'}</strong>
           )}
         </div>
         )}
@@ -565,17 +565,25 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
           <h3>Herkes Tek!</h3>
           <p>İpucuna göre kendi tahminini yap. Hedefe en yakın olan 2× puan kapar!</p>
         </div>
-      ) : game.myRole === 'spy' ? (
+      ) : game.myRole === 'agent' ? (
         <div className="role-card spy">
           <div className="big">🕵️</div>
-          <h3>Sen CASUSSUN</h3>
-          <p>Grubu belli etmeden yanlış yöne çek. Yakalanırsan sosyal olarak yanarsın!</p>
+          <h3>Sen AJANsın</h3>
+          <p>
+            {game.hiddenTarget != null ? (
+              <>
+                Gizli hedef <strong>{game.hiddenTarget}</strong>. Takımını tam oraya çek — ama belli etme, rakip takım seni arıyor!
+              </>
+            ) : (
+              'Gizli hedefi birazdan öğreneceksin. Takımını tam oraya çek — ama belli etme, rakip takım seni arıyor!'
+            )}
+          </p>
         </div>
       ) : (
         <div className="role-card player">
           <div className="big">🙂</div>
           <h3>Sen normal bir oyuncusun</h3>
-          <p>Grupla tartış, ibreyi doğru yere taşı… ama içinizde bir casus olabilir!</p>
+          <p>Grupla tartış, ibreyi doğru yere taşı… ama içinizde bir ajan olabilir!</p>
         </div>
       )}
       {room.settings.jokerCardsEnabled && game.wheel && (
@@ -744,6 +752,7 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
   );
   const canDrag = !isMindReader && (mrTeammates.length === 0 || me?.teamId === mrTeamId);
   const wideRings = round.activeJokerCards.some((j) => j.cardId === 'wide_rings' && j.used);
+  const isAgent = game.myRole === 'agent'; // hidden helper on the MR's team who knows the target
 
   const submitClue = () => {
     const c = clueInput.trim();
@@ -760,6 +769,11 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
           {pickingTarget
             ? '🧠 AKIL OKUYUCU — kelimeyi VE gizli hedefi sen seçiyorsun'
             : '🧠 AKIL OKUYUCU — gizli hedefi sadece sen görüyorsun'}
+        </div>
+      )}
+      {isAgent && (
+        <div className="mr-banner" style={{ background: 'linear-gradient(160deg, #4a2385, #2d2350)' }}>
+          🕵️ AJAN — gizli hedef {game.hiddenTarget ?? '…'}. Takımını oraya çek, ama belli etme!
         </div>
       )}
 
@@ -795,10 +809,19 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
           )}
 
           <Dial
-            value={pickingTarget ? chosenTarget : locked ? round.lockedNeedlePosition! : game.needle}
+            value={
+              pickingTarget
+                ? chosenTarget
+                : locked
+                  ? round.lockedNeedlePosition!
+                  : isMindReader
+                    ? (game.hiddenTarget ?? 50) // MR's big number shows the target, not the hidden needle
+                    : game.needle
+            }
             leftLabel={round.conceptLeftLabel}
             rightLabel={round.conceptRightLabel}
-            target={pickingTarget ? chosenTarget : isMindReader ? game.hiddenTarget : null}
+            // the Mind Reader and the agent both see the target zone
+            target={pickingTarget ? chosenTarget : isMindReader || isAgent ? game.hiddenTarget : null}
             wide={wideRings}
             // the Mind Reader never moves the needle — hide it so only the target zone shows
             hideNeedle={isMindReader && !pickingTarget}
@@ -972,19 +995,18 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
   const result = game.lastResult;
   if (!result) return <div className="card muted">Sonuç bekleniyor…</div>;
 
-  const voteResult = game.spyVoteResult;
-  const voting = room.status === 'spy_vote';
-  const connectedCount = room.players.filter((p) => p.connected).length;
-  const correctVoters = voteResult
-    ? room.players.filter((p) => voteResult.correctVoterIds.includes(p.id))
-    : [];
+  const voteResult = game.agentVoteResult;
+  const voting = room.status === 'agent_vote';
   const mindReader = room.players.find((p) => p.id === round.mindReaderPlayerId);
   const mrTeam = room.teams.find((t) => t.id === mindReader?.teamId);
   const mrAward = result.scoreAwarded.find((a) => a.teamId === mrTeam?.id);
-  // each team hunts its own spy — you can only accuse a teammate (never yourself or the Mind Reader)
-  const spySuspects = room.players.filter(
-    (p) => p.teamId === me?.teamId && p.id !== game.playerId && p.id !== round.mindReaderPlayerId,
+  // the agent hides on the Mind Reader's team; a single opposing-team member casts the vote
+  const iAmVoter = game.playerId === round.agentVoterId;
+  const voter = room.players.find((p) => p.id === round.agentVoterId);
+  const agentSuspects = room.players.filter(
+    (p) => p.teamId === mrTeam?.id && p.id !== round.mindReaderPlayerId,
   );
+  const revealedAgent = voteResult ? room.players.find((p) => p.id === voteResult.agentPlayerId) : null;
 
   return (
     <>
@@ -1029,57 +1051,59 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
       </div>
       {voting && (
         <div className="card">
-          <h2>🕵️ Takımının Casusu Kim?</h2>
+          <h2>🕵️ Ajanı Yakala!</h2>
           <p className="muted" style={{ marginBottom: 10 }}>
-            Kendi takımındaki casusu bul — doğru bilen +1 kazandırır · {round.spyVoteCount}/{connectedCount} oy kullanıldı
+            Ajan, {mrTeam?.name} içinde ve gizli hedefi biliyordu. Rakip takım tartışsın; oyu{' '}
+            <strong>{voter?.avatar} {voter?.displayName}</strong> kullanacak.
           </p>
-          {myVote ? (
+          {iAmVoter ? (
+            myVote ? (
+              <div className="waiting-pulse">
+                <span className="dot">🗳️</span>
+                <div>Suçlamanı yaptın — sonuç açıklanıyor…</div>
+              </div>
+            ) : (
+              <div className="vote-grid">
+                {agentSuspects.map((p) => (
+                  <button
+                    key={p.id}
+                    className="vote-option"
+                    onClick={() => {
+                      setMyVote(p.id);
+                      game.actions.submitAgentVote(p.id);
+                    }}
+                  >
+                    <span className="avatar">{p.avatar}</span>
+                    {p.displayName}
+                  </button>
+                ))}
+              </div>
+            )
+          ) : (
             <div className="waiting-pulse">
               <span className="dot">🗳️</span>
-              <div>Oyunu kullandın — diğer oyuncular bekleniyor…</div>
-            </div>
-          ) : spySuspects.length === 0 ? (
-            <div className="muted">Takımında oy verebileceğin başka oyuncu yok.</div>
-          ) : (
-            <div className="vote-grid">
-              {spySuspects.map((p) => (
-                <button
-                  key={p.id}
-                  className="vote-option"
-                  onClick={() => {
-                    setMyVote(p.id);
-                    game.actions.submitSpyVote(p.id);
-                  }}
-                >
-                  <span className="avatar">{p.avatar}</span>
-                  {p.displayName}
-                </button>
-              ))}
+              <div>{voter?.displayName} takımı adına oy kullanacak…</div>
             </div>
           )}
         </div>
       )}
-      {!voting && room.settings.spyRoleEnabled && (
+      {!voting && room.settings.agentRoleEnabled && (
         <div className="spy-reveal">
-          {voteResult && voteResult.spies.length > 0 ? (
+          {voteResult ? (
             <div>
-              {voteResult.spies.map((s) => {
-                const sp = room.players.find((p) => p.id === s.spyPlayerId);
-                const team = room.teams.find((t) => t.id === s.teamId);
-                return (
-                  <div key={s.teamId}>
-                    🕵️ {team?.name} casusu: <strong>{sp?.avatar} {sp?.displayName}</strong> idi!
-                  </div>
-                );
-              })}
+              <div>
+                🕵️ Ajan: <strong>{revealedAgent?.avatar} {revealedAgent?.displayName}</strong> idi!
+              </div>
               <div className="spy-vote-outcome">
-                {correctVoters.length > 0
-                  ? `✅ Doğru bilenler: ${correctVoters.map((p) => p.displayName).join(', ')} (takımlarına +1)`
-                  : '❌ Kimse kendi casusunu bilemedi!'}
+                {voteResult.correct
+                  ? `✅ ${voter?.displayName} ajanı buldu! Rakip takıma +1, ${mrTeam?.name} takımına −1.`
+                  : voteResult.suspectId
+                    ? `❌ ${voter?.displayName} yanıldı — ajan sıyrıldı.`
+                    : '❌ Oy kullanılmadı — ajan sıyrıldı.'}
               </div>
             </div>
           ) : (
-            <>🚨 Bu turda casus çıkmadı.</>
+            <>🚨 Bu turda ajan çıkmadı.</>
           )}
         </div>
       )}

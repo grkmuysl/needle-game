@@ -70,11 +70,12 @@ function bot(name: string, lockDelayMs: number | null) {
       setTimeout(() => s.emit('submit_opposing_guess', { roomCode: ROOM, side: Math.random() > 0.5 ? 'left' : 'right' }), 2000);
     }
 
-    if (roomState.status === 'spy_vote' && !votedThisRound) {
+    // only the designated opposing-team voter casts the unmask vote; accuse a random MR-team member
+    if (roomState.status === 'agent_vote' && !votedThisRound && r.agentVoterId === myId) {
       votedThisRound = true;
-      const suspects = roomState.players.filter((p: any) => p.id !== myId);
+      const suspects = roomState.players.filter((p: any) => p.teamId === mr?.teamId && p.id !== r.mindReaderPlayerId);
       const pick = suspects[Math.floor(Math.random() * suspects.length)];
-      setTimeout(() => s.emit('submit_spy_vote', { roomCode: ROOM, suspectId: pick.id }), 1500);
+      if (pick) setTimeout(() => s.emit('submit_agent_vote', { roomCode: ROOM, suspectId: pick.id }), 1500);
     }
   });
 }

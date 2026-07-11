@@ -75,7 +75,7 @@ export default function App() {
             ) : (
               <PlayScreen game={game} room={room} round={room.currentRound} />
             ))}
-          {(room?.status === 'reveal_phase' || room?.status === 'spy_vote') &&
+          {(room?.status === 'reveal_phase' || room?.status === 'agent_vote') &&
             room.currentRound &&
             (room.settings.gameMode === 'solo' ? (
               <SoloRevealScreen game={game} room={room} round={room.currentRound} />
@@ -141,7 +141,7 @@ function JokerInfoButton() {
 
 function CreateRoomScreen({ game }: { game: GameClient }) {
   const [name, setName] = useState('');
-  const [spy, setSpy] = useState<boolean>(DEFAULT_SETTINGS.spyRoleEnabled);
+  const [agent, setAgent] = useState<boolean>(DEFAULT_SETTINGS.agentRoleEnabled);
   const [jokers, setJokers] = useState<boolean>(DEFAULT_SETTINGS.jokerCardsEnabled);
   const [seconds, setSeconds] = useState<number>(DEFAULT_SETTINGS.roundTimeSeconds);
   const [avatar, setAvatar] = useState(AVATARS[0]);
@@ -201,10 +201,10 @@ function CreateRoomScreen({ game }: { game: GameClient }) {
         <>
           <View style={s.toggleRow}>
             <View style={{ flex: 1 }}>
-              <Text style={s.toggleLabel}>🕵️ Casus Rolü</Text>
-              <Text style={s.muted}>Her tur bir tahminci gizlice sabotajcı olur</Text>
+              <Text style={s.toggleLabel}>🕵️ Ajan Rolü</Text>
+              <Text style={s.muted}>Akıl Okuyucu'nun takımında hedefi bilen gizli bir ajan olur</Text>
             </View>
-            <Switch value={spy} onValueChange={setSpy} trackColor={{ true: COLORS.green }} />
+            <Switch value={agent} onValueChange={setAgent} trackColor={{ true: COLORS.green }} />
           </View>
           <View style={s.toggleRow}>
             <View style={{ flex: 1 }}>
@@ -289,7 +289,7 @@ function CreateRoomScreen({ game }: { game: GameClient }) {
           game.actions.createRoom(
             name,
             {
-              spyRoleEnabled: spy,
+              agentRoleEnabled: agent,
               jokerCardsEnabled: jokers,
               roundTimeSeconds: seconds,
               teamAssignment: teamMode,
@@ -423,17 +423,17 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
           {!solo && (
           <View style={s.toggleRow}>
             <View style={{ flex: 1 }}>
-              <Text style={s.toggleLabel}>🕵️ Casus Rolü</Text>
+              <Text style={s.toggleLabel}>🕵️ Ajan Rolü</Text>
               <Text style={s.muted}>
-                Her takımın kendi casusu olur.
-                {room.settings.spyRoleEnabled && room.players.length < GAME_LIMITS.spyMinPlayers
-                  ? ` En az ${GAME_LIMITS.spyMinPlayers} oyuncu gerekli!`
+                Akıl Okuyucu'nun takımında hedefi bilen gizli bir ajan; rakip takım onu arar.
+                {room.settings.agentRoleEnabled && room.players.length < GAME_LIMITS.agentMinPlayers
+                  ? ` En az ${GAME_LIMITS.agentMinPlayers} oyuncu gerekli!`
                   : ''}
               </Text>
             </View>
             <Switch
-              value={room.settings.spyRoleEnabled}
-              onValueChange={(v) => game.actions.updateSettings({ spyRoleEnabled: v })}
+              value={room.settings.agentRoleEnabled}
+              onValueChange={(v) => game.actions.updateSettings({ agentRoleEnabled: v })}
               trackColor={{ true: COLORS.green }}
             />
           </View>
@@ -606,12 +606,14 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
             İpucuna göre kendi tahminini yap. Hedefe en yakın olan 2× puan kapar!
           </Text>
         </Card>
-      ) : game.myRole === 'spy' ? (
+      ) : game.myRole === 'agent' ? (
         <Card style={{ alignItems: 'center', backgroundColor: COLORS.ink }}>
           <Text style={{ fontSize: 52 }}>🕵️</Text>
-          <Text style={[s.roleTitle, { color: '#fff' }]}>Sen CASUSSUN</Text>
+          <Text style={[s.roleTitle, { color: '#fff' }]}>Sen AJANsın</Text>
           <Text style={{ color: '#cfc4f4', textAlign: 'center' }}>
-            Grubu belli etmeden yanlış yöne çek!
+            {game.hiddenTarget != null
+              ? `Gizli hedef ${game.hiddenTarget}. Takımını oraya çek — ama belli etme, rakip takım seni arıyor!`
+              : 'Gizli hedefi birazdan öğreneceksin. Takımını oraya çek — ama belli etme!'}
           </Text>
         </Card>
       ) : (
@@ -619,7 +621,7 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
           <Text style={{ fontSize: 52 }}>🙂</Text>
           <Text style={s.roleTitle}>Sen normal bir oyuncusun</Text>
           <Text style={[s.muted, { textAlign: 'center' }]}>
-            İbreyi doğru yere taşı… ama içinizde bir casus olabilir!
+            İbreyi doğru yere taşı… ama içinizde bir ajan olabilir!
           </Text>
         </Card>
       )}
@@ -877,6 +879,7 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
   );
   const canDrag = !isMindReader && (mrTeammates.length === 0 || me?.teamId === mindReader?.teamId);
   const wideRings = round.activeJokerCards.some((j) => j.cardId === 'wide_rings' && j.used);
+  const isAgent = game.myRole === 'agent'; // hidden helper on the MR's team who knows the target
 
   const submitClue = () => {
     const c = clueInput.trim();
@@ -894,6 +897,13 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
             {pickingTarget
               ? '🧠 AKIL OKUYUCU — kelimeyi VE gizli hedefi sen seçiyorsun'
               : '🧠 AKIL OKUYUCU — hedefi sadece sen görüyorsun'}
+          </Text>
+        </View>
+      )}
+      {isAgent && (
+        <View style={[s.mrBanner, { backgroundColor: COLORS.ink }]}>
+          <Text style={{ color: '#fff', fontWeight: '800' }}>
+            🕵️ AJAN — gizli hedef {game.hiddenTarget ?? '…'}. Takımını oraya çek, belli etme!
           </Text>
         </View>
       )}
@@ -924,10 +934,19 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
             </Text>
           )}
           <Dial
-            value={pickingTarget ? chosenTarget : locked ? round.lockedNeedlePosition! : game.needle}
+            value={
+              pickingTarget
+                ? chosenTarget
+                : locked
+                  ? round.lockedNeedlePosition!
+                  : isMindReader
+                    ? (game.hiddenTarget ?? 50) // MR's big number shows the target, not the hidden needle
+                    : game.needle
+            }
             leftLabel={round.conceptLeftLabel}
             rightLabel={round.conceptRightLabel}
-            target={pickingTarget ? chosenTarget : isMindReader ? game.hiddenTarget : null}
+            // the Mind Reader and the agent both see the target zone
+            target={pickingTarget ? chosenTarget : isMindReader || isAgent ? game.hiddenTarget : null}
             wide={wideRings}
             // the Mind Reader never moves the needle — hide it so only the target zone shows
             hideNeedle={isMindReader && !pickingTarget}
@@ -1026,17 +1045,17 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
   const result = game.lastResult;
   if (!result) return null;
 
-  const voteResult = game.spyVoteResult;
-  const voting = room.status === 'spy_vote';
-  const connectedCount = room.players.filter((p) => p.connected).length;
-  const correctVoters = voteResult
-    ? room.players.filter((p) => voteResult.correctVoterIds.includes(p.id))
-    : [];
-  const spySuspects = room.players.filter(
-    (p) => p.teamId === me?.teamId && p.id !== game.playerId && p.id !== round.mindReaderPlayerId,
-  );
+  const voteResult = game.agentVoteResult;
+  const voting = room.status === 'agent_vote';
   const mindReader = room.players.find((p) => p.id === round.mindReaderPlayerId);
   const mrTeam = room.teams.find((t) => t.id === mindReader?.teamId);
+  // the agent hides on the Mind Reader's team; a single opposing-team member casts the vote
+  const iAmVoter = game.playerId === round.agentVoterId;
+  const voter = room.players.find((p) => p.id === round.agentVoterId);
+  const agentSuspects = room.players.filter(
+    (p) => p.teamId === mrTeam?.id && p.id !== round.mindReaderPlayerId,
+  );
+  const revealedAgent = voteResult ? room.players.find((p) => p.id === voteResult.agentPlayerId) : null;
   const mrAward = result.scoreAwarded.find((a) => a.teamId === mrTeam?.id);
   const ringColor = { bullseye: COLORS.warm, inner: COLORS.green, outer: COLORS.cool, miss: COLORS.inkSoft }[result.ringLabel];
 
@@ -1078,54 +1097,52 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
       </Card>
       {voting && (
         <Card>
-          <Text style={s.h2}>🕵️ Takımının Casusu Kim?</Text>
+          <Text style={s.h2}>🕵️ Ajanı Yakala!</Text>
           <Text style={[s.muted, { marginBottom: 10 }]}>
-            Kendi takımındaki casusu bul — doğru bilen +1 kazandırır · {round.spyVoteCount}/{connectedCount} oy kullanıldı
+            Ajan, {mrTeam?.name} içinde ve gizli hedefi biliyordu. Oyu {voter?.avatar} {voter?.displayName} kullanacak — rakip takım tartışıp ajanı seçsin.
           </Text>
-          {myVote ? (
-            <Text style={[s.muted, { textAlign: 'center' }]}>🗳️ Oyunu kullandın — diğer oyuncular bekleniyor…</Text>
-          ) : spySuspects.length === 0 ? (
-            <Text style={[s.muted, { textAlign: 'center' }]}>Takımında oy verebileceğin başka oyuncu yok.</Text>
+          {iAmVoter ? (
+            myVote ? (
+              <Text style={[s.muted, { textAlign: 'center' }]}>🗳️ Suçlamanı yaptın — sonuç açıklanıyor…</Text>
+            ) : (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                {agentSuspects.map((p) => (
+                  <TouchableOpacity
+                    key={p.id}
+                    style={s.voteOption}
+                    onPress={() => {
+                      setMyVote(p.id);
+                      game.actions.submitAgentVote(p.id);
+                    }}
+                  >
+                    <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
+                    <Text style={{ fontWeight: '800', color: COLORS.ink }}>{p.displayName}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )
           ) : (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {spySuspects.map((p) => (
-                <TouchableOpacity
-                  key={p.id}
-                  style={s.voteOption}
-                  onPress={() => {
-                    setMyVote(p.id);
-                    game.actions.submitSpyVote(p.id);
-                  }}
-                >
-                  <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
-                  <Text style={{ fontWeight: '800', color: COLORS.ink }}>{p.displayName}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+            <Text style={[s.muted, { textAlign: 'center' }]}>🗳️ {voter?.displayName} takımı adına oy kullanacak…</Text>
           )}
         </Card>
       )}
-      {!voting && room.settings.spyRoleEnabled && (
+      {!voting && room.settings.agentRoleEnabled && (
         <Card style={{ backgroundColor: COLORS.ink, alignItems: 'center' }}>
-          {voteResult && voteResult.spies.length > 0 ? (
+          {voteResult ? (
             <>
-              {voteResult.spies.map((sp) => {
-                const player = room.players.find((p) => p.id === sp.spyPlayerId);
-                const team = room.teams.find((t) => t.id === sp.teamId);
-                return (
-                  <Text key={sp.teamId} style={{ color: '#fff', fontWeight: '800' }}>
-                    🕵️ {team?.name} casusu: {player?.avatar} {player?.displayName} idi!
-                  </Text>
-                );
-              })}
+              <Text style={{ color: '#fff', fontWeight: '800' }}>
+                🕵️ Ajan: {revealedAgent?.avatar} {revealedAgent?.displayName} idi!
+              </Text>
               <Text style={{ color: '#cfc4f4', fontSize: 13, marginTop: 6, textAlign: 'center' }}>
-                {correctVoters.length > 0
-                  ? `✅ Doğru bilenler: ${correctVoters.map((p) => p.displayName).join(', ')} (takımlarına +1)`
-                  : '❌ Kimse kendi casusunu bilemedi!'}
+                {voteResult.correct
+                  ? `✅ ${voter?.displayName} ajanı buldu! Rakip takıma +1, ${mrTeam?.name} takımına −1.`
+                  : voteResult.suspectId
+                    ? `❌ ${voter?.displayName} yanıldı — ajan sıyrıldı.`
+                    : '❌ Oy kullanılmadı — ajan sıyrıldı.'}
               </Text>
             </>
           ) : (
-            <Text style={{ color: '#fff', fontWeight: '800' }}>🚨 Bu turda casus çıkmadı.</Text>
+            <Text style={{ color: '#fff', fontWeight: '800' }}>🚨 Bu turda ajan çıkmadı.</Text>
           )}
         </Card>
       )}

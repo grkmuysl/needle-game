@@ -4,7 +4,7 @@ export type RoomStatus =
   | 'round_intro'
   | 'clue_phase'
   | 'guessing_phase'
-  | 'spy_vote' // score is shown, spy not yet revealed — everyone votes on who it was
+  | 'agent_vote' // score is shown, agent not yet revealed — the opposing team's voter accuses
   | 'reveal_phase'
   | 'game_over';
 
@@ -19,14 +19,14 @@ export type TeamAssignmentMode = 'random' | 'manual';
 export type TargetMode = 'auto' | 'manual';
 
 /**
- * - 'teams': classic two-team Wavelength (shared needle, opposing bonus, spy, jokers)
+ * - 'teams': classic two-team Wavelength (shared needle, opposing bonus, agent, jokers)
  * - 'solo': free-for-all — the clue giver places the target, everyone guesses on
  *   their own dial, and each player scores individually (no teams).
  */
 export type GameMode = 'teams' | 'solo';
 
 export interface RoomSettings {
-  spyRoleEnabled: boolean; // toggle in room settings before game starts
+  agentRoleEnabled: boolean; // toggle in room settings before game starts
   jokerCardsEnabled: boolean; // toggle in room settings before game starts
   roundTimeSeconds: number; // default 60
   targetRangeMin: number; // default 10
@@ -79,17 +79,23 @@ export interface ScoreAward {
 
 /**
  * Full round state — ONLY lives on the server.
- * `hiddenTarget` and `spyPlayerIds` must never be sent to clients
+ * `hiddenTarget` and `agentPlayerId` must never be sent to clients
  * except through the private events / the final round_result reveal.
  */
 export interface Round {
   roundNumber: number;
   conceptLeftLabel: string; // e.g. "En Kötü İcat"
   conceptRightLabel: string; // e.g. "En İyi İcat"
-  hiddenTarget: number; // 0-100, NEVER sent to non-mind-reader clients
+  hiddenTarget: number; // 0-100, sent privately only to the Mind Reader and the agent
   mindReaderPlayerId: string;
-  /** one spy per team (chosen among that team's non-Mind-Reader members); empty if spy disabled */
-  spyPlayerIds: string[];
+  /**
+   * The agent: a hidden helper on the Mind Reader's team who secretly learns the
+   * exact target and tries to pull the team to a bullseye. null if disabled/no candidate.
+   * SERVER-ONLY — stripped from every broadcast, revealed only in agent_vote_result.
+   */
+  agentPlayerId: string | null;
+  /** the opposing-team member randomly granted the single vote to unmask the agent; null if no agent */
+  agentVoterId: string | null;
   clueText: string | null;
   /** epoch ms when the round_intro countdown ends and the clue phase begins */
   introDeadlineAt: number | null;
@@ -102,8 +108,6 @@ export interface Round {
   opposingGuessSide: 'left' | 'right' | null; // bonus guess
   activeJokerCards: JokerAssignment[];
   scoreAwarded: ScoreAward[];
-  /** how many spy votes are in so far (who voted what stays server-side until the result) */
-  spyVoteCount: number;
   /**
    * solo mode: each guesser's locked-in guess. SERVER-ONLY — positions must never
    * reach other clients before the reveal (only who has locked is public).
@@ -119,7 +123,7 @@ export interface Round {
  * `guesses` positions are stripped; only the ids of players who have locked
  * (`lockedGuesserIds`) are exposed so clients can show progress.
  */
-export type ClientRound = Omit<Round, 'hiddenTarget' | 'spyPlayerIds' | 'guesses'> & {
+export type ClientRound = Omit<Round, 'hiddenTarget' | 'agentPlayerId' | 'guesses'> & {
   lockedGuesserIds: string[];
 };
 
@@ -161,4 +165,4 @@ export interface JokerCardDef {
   side: JokerSide;
 }
 
-export type PlayerRole = 'spy' | 'player';
+export type PlayerRole = 'agent' | 'player';

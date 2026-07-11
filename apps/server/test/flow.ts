@@ -1,7 +1,7 @@
 /**
  * End-to-end flow test: boots the real server, connects 1 host + 3 guests,
  * plays a full round and asserts the §6 security boundary — hiddenTarget and
- * spyPlayerId must never reach a non-Mind-Reader socket before the reveal.
+ * agentPlayerId must never reach a non-privileged socket before the reveal.
  *
  * Run: npm run test:flow -w @needle/server
  */
@@ -15,6 +15,7 @@ import {
   ringForDistance,
   type ClientRoomState,
   type RoundResultPayload,
+  type AgentVoteResultPayload,
 } from '@needle/shared';
 import { createApp } from '../src/index';
 
@@ -40,7 +41,7 @@ interface TestClient {
 
 function watchForLeaks(client: TestClient): void {
   client.socket.onAny((event: string, payload: unknown) => {
-    if (event === EVENTS.YOUR_HIDDEN_TARGET) return; // private target delivery (only the MR should ever get this)
+    if (event === EVENTS.YOUR_HIDDEN_TARGET) return; // private target delivery (only the MR and the agent get this)
     if (event === EVENTS.ROUND_RESULT) {
       client.revealSeen = true;
       return; // reveal is public by design
@@ -48,7 +49,7 @@ function watchForLeaks(client: TestClient): void {
     if (client.revealSeen) return; // post-reveal states may echo history? (they must not either, still check)
     const json = JSON.stringify(payload ?? {});
     if (json.includes('"hiddenTarget"')) client.leaks.push(`${event}: hiddenTarget`);
-    if (json.includes('spyPlayerId')) client.leaks.push(`${event}: spyPlayerIds`);
+    if (json.includes('agentPlayerId')) client.leaks.push(`${event}: agentPlayerId`);
   });
 }
 
@@ -202,7 +203,7 @@ async function main(): Promise<void> {
   const pCreatedP = once<{ roomCode: string }>(ph, EVENTS.ROOM_CREATED);
   ph.emit(EVENTS.CREATE_ROOM, {
     hostDisplayName: 'PakHost',
-    settings: { ...DEFAULT_SETTINGS, categories: ['Pop Kültür'], spyRoleEnabled: false },
+    settings: { ...DEFAULT_SETTINGS, categories: ['Pop Kültür'], agentRoleEnabled: false },
     avatar: '🦄',
   });
   const pCreated = await pCreatedP;
@@ -286,10 +287,10 @@ async function main(): Promise<void> {
 
   console.log('\n— Room creation & joining —');
   const createdP = once<{ roomCode: string; playerId: string; roomState: ClientRoomState }>(host.socket, EVENTS.ROOM_CREATED);
-  // spy needs 6+ players (its own section below); keep the main 4-player flow spy-free
+  // agent needs 6+ players (its own section below); keep the main 4-player flow agent-free
   host.socket.emit(EVENTS.CREATE_ROOM, {
     hostDisplayName: 'Host',
-    settings: { ...DEFAULT_SETTINGS, spyRoleEnabled: false },
+    settings: { ...DEFAULT_SETTINGS, agentRoleEnabled: false },
     avatar: '🦄',
   });
   const created = await createdP;
@@ -330,7 +331,7 @@ async function main(): Promise<void> {
   assert((await settingsP).roomState.settings.roundTimeSeconds === 45, 'host can edit settings in the lobby');
 
   const settingsErrP = once<{ code: string }>(guests[0].socket, EVENTS.ERROR);
-  guests[0].socket.emit(EVENTS.UPDATE_SETTINGS, { roomCode: created.roomCode, settings: { spyRoleEnabled: false } });
+  guests[0].socket.emit(EVENTS.UPDATE_SETTINGS, { roomCode: created.roomCode, settings: { agentRoleEnabled: false } });
   assert((await settingsErrP).code === 'not_host', 'non-host cannot edit settings');
 
   const settingsBackP = once<{ roomState: ClientRoomState }>(guests[0].socket, EVENTS.ROOM_STATE_UPDATE);
@@ -368,8 +369,8 @@ async function main(): Promise<void> {
   assert(cluePhase.currentRound !== null, 'clue phase reached');
   assert(typeof mr.hiddenTarget === 'number', `mind reader received hidden target (${mr.hiddenTarget})`);
   assert(guessers.every((g) => g.hiddenTarget === null), 'no guesser received the hidden target');
-  const spies = guessers.filter((g) => g.role === 'spy');
-  assert(spies.length === 0, 'no spy assigned when spy role is disabled');
+  const agents = guessers.filter((g) => g.role === 'agent');
+  assert(agents.length === 0, 'no agent assigned when agent role is disabled');
   assert(mr.role === null, 'mind reader got no guesser role');
   const jokers = cluePhase.currentRound!.activeJokerCards;
   assert(jokers.length === 2, 'both teams received a joker card');
@@ -448,7 +449,7 @@ async function main(): Promise<void> {
   assert(mrAward?.points === expected.totalPoints, `ring scoring correct (${result.ringLabel} → ${mrAward?.points} pts)`);
   const expectCorrect = target < lockPos;
   assert(result.opposingGuessCorrect === expectCorrect, `opposing 'left' guess evaluated (${result.opposingGuessCorrect})`);
-  assert(result.spyVotePending === false, 'no spy vote when spy role is disabled');
+  assert(result.agentVotePending === false, 'no agent vote when agent role is disabled');
 
   console.log('\n— Round rotation to game over —');
   let round = 1;
@@ -486,7 +487,7 @@ async function main(): Promise<void> {
   const created2P = once<{ roomCode: string; playerId: string }>(h2.socket, EVENTS.ROOM_CREATED);
   h2.socket.emit(EVENTS.CREATE_ROOM, {
     hostDisplayName: 'Kaptan',
-    settings: { ...DEFAULT_SETTINGS, teamAssignment: 'manual', spyRoleEnabled: false },
+    settings: { ...DEFAULT_SETTINGS, teamAssignment: 'manual', agentRoleEnabled: false },
   });
   const room2 = await created2P;
   h2.playerId = room2.playerId;
@@ -547,7 +548,7 @@ async function main(): Promise<void> {
     rejoined.roomState.players.find((p) => p.id === dropped.playerId)?.connected === true,
     'rejoined player is marked connected again',
   );
-  assert(['spy', 'player'].includes((await roleAgainP).role), 'private role re-delivered after rejoin');
+  assert(['agent', 'player'].includes((await roleAgainP).role), 'private role re-delivered after rejoin');
   assert(!JSON.stringify(rejoined.roomState).includes('"hiddenTarget"'), 'rejoin state payload stays sanitized');
 
   const badRejoinP = once<{ code: string }>(fresh, EVENTS.ERROR);
@@ -568,7 +569,7 @@ async function main(): Promise<void> {
   const created3P = once<{ roomCode: string; playerId: string }>(h3.socket, EVENTS.ROOM_CREATED);
   h3.socket.emit(EVENTS.CREATE_ROOM, {
     hostDisplayName: 'Şef',
-    settings: { ...DEFAULT_SETTINGS, targetMode: 'manual', spyRoleEnabled: false },
+    settings: { ...DEFAULT_SETTINGS, targetMode: 'manual', agentRoleEnabled: false },
   });
   const room3 = await created3P;
   h3.playerId = room3.playerId;
@@ -607,31 +608,34 @@ async function main(): Promise<void> {
   assert(manualResult.ringLabel === 'inner', `44 vs 40 lands in the inner ring (${manualResult.ringLabel})`);
   trio.forEach((c) => c.socket.disconnect());
 
-  console.log('\n— Spy: minimum players —');
+  console.log('\n— Agent: minimum players —');
   {
-    const h = mk('SpyHost');
-    const g1 = mk('spA');
-    const g2 = mk('spB');
+    const h = mk('AgentHost');
+    const g1 = mk('agA');
+    const g2 = mk('agB');
     const cp = once<{ roomCode: string; playerId: string }>(h.socket, EVENTS.ROOM_CREATED);
-    h.socket.emit(EVENTS.CREATE_ROOM, { hostDisplayName: 'SpyHost', settings: { ...DEFAULT_SETTINGS }, avatar: '🦄' });
+    h.socket.emit(EVENTS.CREATE_ROOM, { hostDisplayName: 'AgentHost', settings: { ...DEFAULT_SETTINGS }, avatar: '🦄' });
     const c = await cp;
-    for (const [g, nm] of [[g1, 'spA'], [g2, 'spB']] as const) {
+    for (const [g, nm] of [[g1, 'agA'], [g2, 'agB']] as const) {
       const jp = once(g.socket, EVENTS.ROOM_JOINED);
       g.socket.emit(EVENTS.JOIN_ROOM, { roomCode: c.roomCode, displayName: nm, avatar: '🎲' });
       await jp;
     }
     const errP = once<{ code: string }>(h.socket, EVENTS.ERROR);
     h.socket.emit(EVENTS.START_GAME, {});
-    assert((await errP).code === 'spy_needs_players', 'spy role blocked below 6 players');
+    assert((await errP).code === 'agent_needs_players', 'agent role blocked below 6 players');
     [h, g1, g2].forEach((x) => x.socket.disconnect());
   }
 
-  console.log('\n— Per-team spy vote (6 players) —');
+  console.log('\n— Agent role + unmask vote (6 players) —');
   {
     const names = ['SixHost', 'p1', 'p2', 'p3', 'p4', 'p5'];
     const cls = names.map(mk);
     cls.forEach(watchForLeaks);
     cls.forEach((cl) => cl.socket.on(EVENTS.YOUR_ROLE, ({ role }: { role: string }) => (cl.role = role)));
+    cls.forEach((cl) =>
+      cl.socket.on(EVENTS.YOUR_HIDDEN_TARGET, ({ hiddenTarget }: { hiddenTarget: number }) => (cl.hiddenTarget = hiddenTarget)),
+    );
     const cp = once<{ roomCode: string; playerId: string }>(cls[0].socket, EVENTS.ROOM_CREATED);
     cls[0].socket.emit(EVENTS.CREATE_ROOM, { hostDisplayName: names[0], settings: { ...DEFAULT_SETTINGS }, avatar: '🦄' });
     const c6 = await cp;
@@ -647,61 +651,65 @@ async function main(): Promise<void> {
     const clue6 = await waitForStatus(cls[0].socket, 'clue_phase');
     const teamOf6 = (pid: string) => clue6.players.find((p) => p.id === pid)!.teamId;
     const mr6 = cls.find((c) => c.playerId === rs6.mindReaderPlayerId)!;
-
-    const spyClients = cls.filter((c) => c.role === 'spy');
-    assert(spyClients.length === 2, `one spy per team (${spyClients.length})`);
-    assert(new Set(spyClients.map((c) => teamOf6(c.playerId))).size === 2, 'the two spies sit on different teams');
-
-    // drive the round to the spy vote
     const mrTeam6 = teamOf6(mr6.playerId);
+
+    // exactly one agent, sitting on the Mind Reader's own team, who also knows the target
+    const agentClients = cls.filter((c) => c.role === 'agent');
+    assert(agentClients.length === 1, `exactly one agent assigned (${agentClients.length})`);
+    const agent6 = agentClients[0];
+    assert(teamOf6(agent6.playerId) === mrTeam6, "the agent sits on the Mind Reader's team");
+    assert(agent6.hiddenTarget === mr6.hiddenTarget && typeof agent6.hiddenTarget === 'number', 'the agent secretly learns the exact target');
+    const otherGuessers6 = cls.filter((c) => c !== mr6 && c !== agent6);
+    assert(otherGuessers6.every((c) => c.hiddenTarget === null), 'non-agent guessers never receive the target');
+
+    // the single unmask vote belongs to a random opposing-team member (public in ClientRound)
+    const agentVoterId = clue6.currentRound!.agentVoterId!;
+    assert(teamOf6(agentVoterId) !== mrTeam6, 'the unmask vote is held by an opposing-team member');
+
+    // drive the round to the agent vote
     const teammate6 = cls.find((c) => c !== mr6 && teamOf6(c.playerId) === mrTeam6)!;
     const rrP = once<RoundResultPayload>(cls[0].socket, EVENTS.ROUND_RESULT);
-    const spyVoteP = waitForStatus(cls[0].socket, 'spy_vote');
+    const agentVoteP = waitForStatus(cls[0].socket, 'agent_vote');
     mr6.socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: c6.roomCode, clueText: 'test' });
     await waitForStatus(cls[0].socket, 'guessing_phase');
     teammate6.socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: c6.roomCode, newPosition: 50 });
     teammate6.socket.emit(EVENTS.LOCK_NEEDLE, {});
     const rr6 = await rrP;
-    assert(rr6.spyVotePending === true, 'spy round holds the identities back for the vote');
-    await spyVoteP;
+    assert(rr6.agentVotePending === true, 'agent round holds the identity back for the vote');
+    const voteState = await agentVoteP; // round already scored here, penalty not yet applied
+    const mrScoreBeforePenalty = voteState.teams.find((t) => t.id === mrTeam6)!.score;
 
-    const spyOfTeam = (teamId: string | null) => spyClients.find((s) => teamOf6(s.playerId) === teamId)!.playerId;
+    const voter6 = cls.find((c) => c.playerId === agentVoterId)!;
 
-    // you may only accuse a teammate
-    const crossVoter = cls.find((c) => teamOf6(c.playerId) !== mrTeam6 && c.role !== 'spy')!;
-    const crossSuspect = cls.find((c) => teamOf6(c.playerId) === mrTeam6 && c.playerId !== mr6.playerId)!;
-    const crossErrP = once<{ code: string }>(crossVoter.socket, EVENTS.ERROR);
-    crossVoter.socket.emit(EVENTS.SUBMIT_SPY_VOTE, { roomCode: c6.roomCode, suspectId: crossSuspect.playerId });
-    assert((await crossErrP).code === 'wrong_team', 'cross-team accusation is rejected');
+    // only the designated voter may accuse
+    const nonVoter = cls.find((c) => teamOf6(c.playerId) !== mrTeam6 && c.playerId !== agentVoterId)!;
+    const nvErrP = once<{ code: string }>(nonVoter.socket, EVENTS.ERROR);
+    nonVoter.socket.emit(EVENTS.SUBMIT_AGENT_VOTE, { roomCode: c6.roomCode, suspectId: agent6.playerId });
+    assert((await nvErrP).code === 'not_voter', 'a non-designated player cannot cast the unmask vote');
 
-    // everyone votes their own team's spy; the spies deflect onto a (wrong) teammate
-    const voteResP = once<{ spies: { teamId: string; spyPlayerId: string }[]; correctVoterIds: string[]; awards: { points: number }[] }>(
-      cls[0].socket,
-      EVENTS.SPY_VOTE_RESULT,
-    );
-    for (const c of cls) {
-      const myTeam = teamOf6(c.playerId);
-      const teamSpy = spyOfTeam(myTeam);
-      let suspectId = teamSpy;
-      if (c.playerId === teamSpy) {
-        // the spy can't vote itself/the MR — pick any other eligible teammate (a wrong guess)
-        suspectId = cls.find(
-          (x) => teamOf6(x.playerId) === myTeam && x.playerId !== c.playerId && x.playerId !== mr6.playerId,
-        )!.playerId;
-      }
-      c.socket.emit(EVENTS.SUBMIT_SPY_VOTE, { roomCode: c6.roomCode, suspectId });
-    }
+    // the accusation must land on someone from the Mind Reader's team (not the MR, not an opponent)
+    const badErrP = once<{ code: string }>(voter6.socket, EVENTS.ERROR);
+    voter6.socket.emit(EVENTS.SUBMIT_AGENT_VOTE, { roomCode: c6.roomCode, suspectId: nonVoter.playerId });
+    assert((await badErrP).code === 'not_a_suspect', 'accusing an opposing-team member is rejected');
+
+    // the voter correctly fingers the agent → +1 to their team, −1 to the agent's team
+    const voteResP = once<AgentVoteResultPayload>(cls[0].socket, EVENTS.AGENT_VOTE_RESULT);
+    const finalStateP = waitForStatus(cls[0].socket, 'reveal_phase');
+    voter6.socket.emit(EVENTS.SUBMIT_AGENT_VOTE, { roomCode: c6.roomCode, suspectId: agent6.playerId });
     const voteRes = await voteResP;
-    assert(voteRes.spies.length === 2, `both teams' spies revealed (${voteRes.spies.length})`);
-    assert(voteRes.correctVoterIds.length === 4, `four non-spy voters named their spy (${voteRes.correctVoterIds.length})`);
-    assert(voteRes.awards.reduce((s, a) => s + a.points, 0) === 4, 'each correct voter earns +1 for their team');
-    for (const c of cls) assert(c.leaks.length === 0, `${c.name}: no spy/target leak before reveal`);
+    assert(voteRes.correct === true && voteRes.agentPlayerId === agent6.playerId, 'the agent is caught and revealed');
+    assert(voteRes.awards.some((a) => a.teamId === teamOf6(agentVoterId) && a.points === 1), 'opposing team earns +1 for the catch');
+    assert(voteRes.awards.some((a) => a.teamId === mrTeam6 && a.points === -1), "the agent's team takes a −1 penalty");
+
+    const finalState = await finalStateP;
+    assert(finalState.teams.find((t) => t.id === mrTeam6)!.score === mrScoreBeforePenalty - 1, "the −1 penalty is applied to the agent's team score");
+    for (const c of cls) assert(c.leaks.length === 0, `${c.name}: no agent/target leak before reveal`);
     cls.forEach((c) => c.socket.disconnect());
   }
 
   console.log('\n— Security audit (§6) —');
   for (const c of all) {
-    assert(c.leaks.length === 0, `${c.name}: no hiddenTarget/spyPlayerId leaked in broadcasts${c.leaks.length ? ` → ${c.leaks.join(', ')}` : ''}`);
+    assert(c.leaks.length === 0, `${c.name}: no hiddenTarget/agentPlayerId leaked in broadcasts${c.leaks.length ? ` → ${c.leaks.join(', ')}` : ''}`);
   }
 
   all.forEach((c) => c.socket.disconnect());

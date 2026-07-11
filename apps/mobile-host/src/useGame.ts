@@ -8,7 +8,7 @@ import {
   type PlayerRole,
   type RoomSettings,
   type RoundResultPayload,
-  type SpyVoteResultPayload,
+  type AgentVoteResultPayload,
   type WheelSpinResultPayload,
 } from '@needle/shared';
 import { SERVER_URL } from './config';
@@ -22,7 +22,7 @@ export interface GameClient {
   needle: number;
   chat: ChatMessageReceivedPayload[];
   lastResult: RoundResultPayload | null;
-  spyVoteResult: SpyVoteResultPayload | null;
+  agentVoteResult: AgentVoteResultPayload | null;
   wheel: WheelSpinResultPayload | null;
   error: string | null;
   actions: {
@@ -38,7 +38,7 @@ export interface GameClient {
     lockNeedle: () => void;
     submitGuess: (position: number) => void;
     submitOpposingGuess: (side: 'left' | 'right') => void;
-    submitSpyVote: (suspectId: string) => void;
+    submitAgentVote: (suspectId: string) => void;
     useJoker: (cardId: string, direction?: 'left' | 'right') => void;
     sendChat: (message: string) => void;
     nextRound: () => void;
@@ -58,7 +58,7 @@ export function useGame(): GameClient {
   const [needle, setNeedle] = useState(50);
   const [chat, setChat] = useState<ChatMessageReceivedPayload[]>([]);
   const [lastResult, setLastResult] = useState<RoundResultPayload | null>(null);
-  const [spyVoteResult, setSpyVoteResult] = useState<SpyVoteResultPayload | null>(null);
+  const [agentVoteResult, setAgentVoteResult] = useState<AgentVoteResultPayload | null>(null);
   const [wheel, setWheel] = useState<WheelSpinResultPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,7 +100,7 @@ export function useGame(): GameClient {
       setHiddenTarget(null);
       setMyRole(null);
       setLastResult(null);
-      setSpyVoteResult(null);
+      setAgentVoteResult(null);
       setWheel(null);
       setNeedle(50);
     });
@@ -108,7 +108,7 @@ export function useGame(): GameClient {
     socket.on(EVENTS.YOUR_ROLE, ({ role }) => setMyRole(role));
     socket.on(EVENTS.NEEDLE_MOVED, ({ newPosition }) => setNeedle(newPosition));
     socket.on(EVENTS.ROUND_RESULT, (result: RoundResultPayload) => setLastResult(result));
-    socket.on(EVENTS.SPY_VOTE_RESULT, (result: SpyVoteResultPayload) => setSpyVoteResult(result));
+    socket.on(EVENTS.AGENT_VOTE_RESULT, (result: AgentVoteResultPayload) => setAgentVoteResult(result));
     socket.on(EVENTS.WHEEL_SPIN_RESULT, (payload: WheelSpinResultPayload) => setWheel(payload));
     socket.on(EVENTS.CHAT_MESSAGE_RECEIVED, (msg: ChatMessageReceivedPayload) =>
       setChat(prev => [...prev.slice(-99), msg]),
@@ -160,8 +160,8 @@ export function useGame(): GameClient {
       submitGuess: (position: number) => socketRef.current?.emit(EVENTS.SUBMIT_GUESS, { roomCode, position }),
       submitOpposingGuess: (side: 'left' | 'right') =>
         socketRef.current?.emit(EVENTS.SUBMIT_OPPOSING_GUESS, { roomCode, side }),
-      submitSpyVote: (suspectId: string) =>
-        socketRef.current?.emit(EVENTS.SUBMIT_SPY_VOTE, { roomCode, suspectId }),
+      submitAgentVote: (suspectId: string) =>
+        socketRef.current?.emit(EVENTS.SUBMIT_AGENT_VOTE, { roomCode, suspectId }),
       useJoker: (cardId: string, direction?: 'left' | 'right') =>
         socketRef.current?.emit(EVENTS.USE_JOKER_CARD, { roomCode, cardId, direction }),
       sendChat: (message: string) => socketRef.current?.emit(EVENTS.SEND_CHAT_MESSAGE, { roomCode, message }),
@@ -179,10 +179,10 @@ export function useGame(): GameClient {
     room,
     hiddenTarget,
     myRole,
+    agentVoteResult,
     needle,
     chat,
     lastResult,
-    spyVoteResult,
     wheel,
     error,
     actions: { ...baseActions, moveNeedle: moveNeedleThrottled },

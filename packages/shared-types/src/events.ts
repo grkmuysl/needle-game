@@ -22,7 +22,7 @@ export const EVENTS = {
   SUBMIT_OPPOSING_GUESS: 'submit_opposing_guess',
   USE_JOKER_CARD: 'use_joker_card',
   SEND_CHAT_MESSAGE: 'send_chat_message',
-  SUBMIT_SPY_VOTE: 'submit_spy_vote', // end-of-round vote on who the spy was
+  SUBMIT_AGENT_VOTE: 'submit_agent_vote', // end-of-round: the opposing team's voter accuses the agent
   NEXT_ROUND: 'next_round', // host advances from reveal to the next round
   PLAY_AGAIN: 'play_again', // host resets a finished game back to the lobby
   UPDATE_SETTINGS: 'update_settings', // host edits room settings while in the lobby
@@ -41,7 +41,7 @@ export const EVENTS = {
   NEEDLE_MOVED: 'needle_moved',
   WHEEL_SPIN_RESULT: 'wheel_spin_result', // sent per-socket to members of one team
   ROUND_RESULT: 'round_result',
-  SPY_VOTE_RESULT: 'spy_vote_result',
+  AGENT_VOTE_RESULT: 'agent_vote_result',
   CHAT_MESSAGE_RECEIVED: 'chat_message_received',
   ERROR: 'error_event',
 } as const;
@@ -129,7 +129,7 @@ export interface SwitchTeamPayload {
   teamId: string;
 }
 
-export interface SubmitSpyVotePayload {
+export interface SubmitAgentVotePayload {
   roomCode: string;
   suspectId: string;
 }
@@ -195,8 +195,8 @@ export interface RoundResultPayload {
   hiddenTarget: number;
   lockedNeedlePosition: number;
   scoreAwarded: ScoreAward[];
-  /** true when the room moves to the spy_vote phase before the spies are revealed */
-  spyVotePending: boolean;
+  /** true when the room moves to the agent_vote phase before the agent is revealed */
+  agentVotePending: boolean;
   opposingGuessCorrect: boolean | null;
   /** true if the time-pressure decay capped the max score this round */
   timeDecayApplied: boolean;
@@ -212,18 +212,16 @@ export interface RoundResultPayload {
   soloMindReaderPoints?: number;
 }
 
-/** one spy per team (each team votes only on its own members) */
-export interface TeamSpy {
-  teamId: string;
-  spyPlayerId: string;
-}
-
-export interface SpyVoteResultPayload {
-  /** each team's revealed spy */
-  spies: TeamSpy[];
-  votes: { voterId: string; suspectId: string }[];
-  correctVoterIds: string[];
-  /** +1 team point per correct voter, already applied to team scores */
+export interface AgentVoteResultPayload {
+  /** the revealed agent (on the Mind Reader's team) */
+  agentPlayerId: string;
+  /** the opposing-team member who held the vote */
+  voterId: string;
+  /** who they accused; null if the vote window closed with no accusation */
+  suspectId: string | null;
+  /** true if the accusation named the real agent */
+  correct: boolean;
+  /** on a correct call: +1 to the opposing team and −1 to the agent's team (already applied) */
   awards: ScoreAward[];
 }
 
