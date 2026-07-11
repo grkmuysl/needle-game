@@ -5,7 +5,9 @@ import {
   DEFAULT_SETTINGS,
   EVENTS,
   FREEZE_SECONDS,
+  SABOTAGE_SHIFT,
   GAME_LIMITS,
+  JOKER_CARDS,
   JOKER_CARD_IDS,
   computeRoundScore,
   ringForDistance,
@@ -407,6 +409,7 @@ export class GameServer {
       clueText: null,
       introDeadlineAt: Date.now() + INTRO_MS,
       maxClues: 1,
+      sabotageOffset: 0,
       needlePosition: 50,
       lockedNeedlePosition: null,
       opposingGuessSide: null,
@@ -420,15 +423,15 @@ export class GameServer {
     room.spyVotes.clear();
 
     // Joker wheel: server picks the result now, clients replay the same seeded spin (§2.6).
-    // "Ya Hep Ya Hiç" (double_or_nothing) only matters for the scoring team, so keep it out
-    // of the opposing team's pool — they'd never be able to use it.
+    // Each team only draws cards it can actually use: the Mind Reader's (guessing) team
+    // gets 'mind_reader' cards, the watching team gets 'opposing' cards — no dead cards.
     if (room.state.settings.jokerCardsEnabled && !solo) {
       const mrTeamId = room.state.players.find((p) => p.id === mindReaderPlayerId)?.teamId;
       for (const team of room.state.teams) {
         const members = room.state.players.filter((p) => p.teamId === team.id);
         if (members.length === 0) continue;
-        const pool =
-          team.id === mrTeamId ? JOKER_CARD_IDS : JOKER_CARD_IDS.filter((c) => c !== 'double_or_nothing');
+        const side = team.id === mrTeamId ? 'mind_reader' : 'opposing';
+        const pool = JOKER_CARD_IDS.filter((c) => JOKER_CARDS[c].side === side);
         const cardId: JokerCardId = pool[randomInt(pool.length)];
         round.activeJokerCards.push({ teamId: team.id, cardId, used: false });
         const animationSeed = randomBytes(8).toString('hex');
@@ -616,7 +619,9 @@ export class GameServer {
 
   private doLock(room: ServerRoom, round: Round): void {
     this.clearPhaseTimer(room);
-    round.lockedNeedlePosition = round.needlePosition ?? 50;
+    // "Sabotaj" joker: the opposing team's hidden ±10 shift lands on the final locked needle
+    const raw = (round.needlePosition ?? 50) + round.sabotageOffset;
+    round.lockedNeedlePosition = Math.min(100, Math.max(0, raw));
 
     const mindReader = room.state.players.find((p) => p.id === round.mindReaderPlayerId)!;
     const opposing = room.state.teams.find(
@@ -668,6 +673,9 @@ export class GameServer {
     const doubleOrNothingActive = round.activeJokerCards.some(
       (j) => j.teamId === mrTeam.id && j.cardId === 'double_or_nothing' && j.used,
     );
+    const wideRingsActive = round.activeJokerCards.some(
+      (j) => j.teamId === mrTeam.id && j.cardId === 'wide_rings' && j.used,
+    );
 
     const elapsedMs = Math.min(
       Math.max(0, Date.now() - round.startedAt),
@@ -680,6 +688,7 @@ export class GameServer {
       elapsedMs,
       totalMs: room.state.settings.roundTimeSeconds * 1000,
       doubleOrNothingActive,
+      wideRings: wideRingsActive,
       streakBefore: mrTeam.streak,
     });
 
@@ -693,7 +702,11 @@ export class GameServer {
         (round.opposingGuessSide === 'right' && round.hiddenTarget > locked);
       if (opposingGuessCorrect) {
         const oppTeam = room.state.teams.find((t) => t.id !== mrTeam.id)!;
-        awards.push({ teamId: oppTeam.id, points: 1 });
+        // "Çifte Bahis" joker doubles the opposing team's bonus (2 instead of 1)
+        const doubleBet = round.activeJokerCards.some(
+          (j) => j.teamId === oppTeam.id && j.cardId === 'double_bet' && j.used,
+        );
+        awards.push({ teamId: oppTeam.id, points: doubleBet ? 2 : 1 });
       }
     }
 
@@ -717,6 +730,8 @@ export class GameServer {
       timeDecayApplied: score.timeDecayApplied,
       streakBonus,
       ringLabel: score.ring,
+      sabotageOffset: round.sabotageOffset,
+      wideRingsActive,
     };
     this.io.to(room.state.roomCode).emit(EVENTS.ROUND_RESULT, result);
     this.broadcastState(room);
@@ -784,6 +799,8 @@ export class GameServer {
       timeDecayApplied: false,
       streakBonus: [],
       ringLabel: headlineRing,
+      sabotageOffset: 0,
+      wideRingsActive: false,
       soloResults,
       soloMindReaderPoints: bestBase,
     };
@@ -987,28 +1004,48 @@ export class GameServer {
 
     const mindReader = room.state.players.find((p) => p.id === round.mindReaderPlayerId)!;
     const isMindReaderTeam = player.teamId === mindReader.teamId;
-    const cardDef = { double_clue: 'Çift İpucu', freeze: 'Dondur', double_or_nothing: 'Ya Hep Ya Hiç' }[assignment.cardId];
+    const card = JOKER_CARDS[assignment.cardId];
+
+    // every card belongs to exactly one side of the table
+    const onCorrectSide = card.side === 'mind_reader' ? isMindReaderTeam : !isMindReaderTeam;
+    if (!onCorrectSide)
+      return this.error(
+        socket,
+        'wrong_team',
+        card.side === 'mind_reader'
+          ? `${card.name} sadece Akıl Okuyucu’nun takımı için.`
+          : `${card.name} sadece rakip takım için.`,
+      );
 
     switch (assignment.cardId) {
       case 'double_clue':
-        if (!isMindReaderTeam) return this.error(socket, 'wrong_team', 'Çift İpucu sadece Akıl Okuyucu’nun takımı için.');
         round.maxClues = 2;
         break;
       case 'double_or_nothing':
-        if (!isMindReaderTeam) return this.error(socket, 'wrong_team', 'Ya Hep Ya Hiç sadece Akıl Okuyucu’nun takımı için.');
+      case 'wide_rings':
+      case 'double_bet':
+        // pure scoring modifiers — finalizeRound reads the `used` flag at reveal time
         break;
       case 'freeze': {
-        if (isMindReaderTeam) return this.error(socket, 'wrong_team', 'Dondur sadece rakip takım için.');
         if (room.state.status !== 'guessing_phase' || !round.deadlineAt)
           return this.error(socket, 'bad_phase', 'Dondur sadece tahmin aşamasında kullanılabilir.');
         round.deadlineAt = Math.max(Date.now() + 3000, round.deadlineAt - FREEZE_SECONDS * 1000);
         this.armAutoLock(room, round);
         break;
       }
+      case 'sabotage': {
+        if (room.state.status !== 'guessing_phase')
+          return this.error(socket, 'bad_phase', 'Sabotaj sadece tahmin aşamasında kullanılabilir.');
+        const dir = payload?.direction;
+        if (dir !== 'left' && dir !== 'right')
+          return this.error(socket, 'invalid_direction', 'Sabotaj için bir yön seçmelisin.');
+        round.sabotageOffset = dir === 'left' ? -SABOTAGE_SHIFT : SABOTAGE_SHIFT;
+        break;
+      }
     }
 
     assignment.used = true;
-    this.systemChat(room, `${player.displayName}, takımının jokerini oynadı: ${cardDef}!`);
+    this.systemChat(room, `${player.displayName}, takımının jokerini oynadı: ${card.name}!`);
     this.broadcastState(room);
   }
 

@@ -144,17 +144,26 @@ export function JokerBadge({
 }: {
   room: ClientRoomState;
   myTeamId: string | null;
-  onUse: (cardId: string) => void;
+  onUse: (cardId: string, direction?: 'left' | 'right') => void;
 }) {
   const assignment = room.currentRound?.activeJokerCards.find((j) => j.teamId === myTeamId);
   if (!assignment) return null;
   const card = JOKER_CARDS[assignment.cardId];
+  const isSabotage = assignment.cardId === 'sabotage';
   return (
     <div className={`joker-badge${assignment.used ? ' used' : ''}`}>
       <span>
         {card.emoji} {card.name}
       </span>
-      {!assignment.used && <button onClick={() => onUse(assignment.cardId)}>KULLAN</button>}
+      {!assignment.used &&
+        (isSabotage ? (
+          <span style={{ display: 'inline-flex', gap: 6 }}>
+            <button onClick={() => onUse(assignment.cardId, 'left')}>⬅️ SOLA</button>
+            <button onClick={() => onUse(assignment.cardId, 'right')}>SAĞA ➡️</button>
+          </span>
+        ) : (
+          <button onClick={() => onUse(assignment.cardId)}>KULLAN</button>
+        ))}
     </div>
   );
 }

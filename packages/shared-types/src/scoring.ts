@@ -5,6 +5,16 @@ export const SCORING_RINGS = {
   outer: { maxDistance: 12, points: 1 },
 } as const;
 
+/**
+ * "Geniş Halka" (Wide Rings) joker: same points, but the rings are wider so a
+ * hit is easier. Only the distances change — the point values stay 4/2/1.
+ */
+export const WIDE_SCORING_RINGS = {
+  bullseye: { maxDistance: 3, points: 4 },
+  inner: { maxDistance: 9, points: 2 },
+  outer: { maxDistance: 16, points: 1 },
+} as const;
+
 export type RingLabel = 'bullseye' | 'inner' | 'outer' | 'miss';
 
 /**
@@ -46,11 +56,12 @@ export const DEFAULT_SETTINGS = {
   categories: [] as string[],
 } as const;
 
-export function ringForDistance(distance: number): RingLabel {
+export function ringForDistance(distance: number, wide = false): RingLabel {
+  const rings = wide ? WIDE_SCORING_RINGS : SCORING_RINGS;
   const d = Math.abs(distance);
-  if (d <= SCORING_RINGS.bullseye.maxDistance) return 'bullseye';
-  if (d <= SCORING_RINGS.inner.maxDistance) return 'inner';
-  if (d <= SCORING_RINGS.outer.maxDistance) return 'outer';
+  if (d <= rings.bullseye.maxDistance) return 'bullseye';
+  if (d <= rings.inner.maxDistance) return 'inner';
+  if (d <= rings.outer.maxDistance) return 'outer';
   return 'miss';
 }
 
@@ -67,6 +78,8 @@ export interface RoundScoreInput {
   /** total guessing-phase duration in ms */
   totalMs: number;
   doubleOrNothingActive: boolean;
+  /** "Geniş Halka" joker: widen the scoring rings for this round */
+  wideRings?: boolean;
   /** the team's streak count BEFORE this round */
   streakBefore: number;
 }
@@ -82,7 +95,7 @@ export interface RoundScoreResult {
 }
 
 export function computeRoundScore(input: RoundScoreInput): RoundScoreResult {
-  const ring = ringForDistance(input.lockedPosition - input.hiddenTarget);
+  const ring = ringForDistance(input.lockedPosition - input.hiddenTarget, input.wideRings);
   let basePoints = pointsForRing(ring);
 
   const ratio = input.totalMs > 0 ? input.elapsedMs / input.totalMs : 0;

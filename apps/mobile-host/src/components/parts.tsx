@@ -161,21 +161,32 @@ export function JokerBadge({
 }: {
   room: ClientRoomState;
   myTeamId: string | null;
-  onUse: (cardId: string) => void;
+  onUse: (cardId: string, direction?: 'left' | 'right') => void;
 }) {
   const assignment = room.currentRound?.activeJokerCards.find((j) => j.teamId === myTeamId);
   if (!assignment) return null;
   const card = JOKER_CARDS[assignment.cardId];
+  const isSabotage = assignment.cardId === 'sabotage';
   return (
     <View style={[s.jokerBadge, assignment.used && { opacity: 0.45 }]}>
       <Text style={{ fontWeight: '800', color: COLORS.ink }}>
         {card.emoji} {card.name}
       </Text>
-      {!assignment.used && (
-        <TouchableOpacity style={s.jokerUseBtn} onPress={() => onUse(assignment.cardId)}>
-          <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12 }}>KULLAN</Text>
-        </TouchableOpacity>
-      )}
+      {!assignment.used &&
+        (isSabotage ? (
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity style={s.jokerUseBtn} onPress={() => onUse(assignment.cardId, 'left')}>
+              <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12 }}>⬅️ SOLA</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.jokerUseBtn} onPress={() => onUse(assignment.cardId, 'right')}>
+              <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12 }}>SAĞA ➡️</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity style={s.jokerUseBtn} onPress={() => onUse(assignment.cardId)}>
+            <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12 }}>KULLAN</Text>
+          </TouchableOpacity>
+        ))}
     </View>
   );
 }

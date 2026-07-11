@@ -10,7 +10,9 @@ import { io as connect, type Socket } from 'socket.io-client';
 import {
   EVENTS,
   DEFAULT_SETTINGS,
+  JOKER_CARDS,
   computeRoundScore,
+  ringForDistance,
   type ClientRoomState,
   type RoundResultPayload,
 } from '@needle/shared';
@@ -371,6 +373,29 @@ async function main(): Promise<void> {
   assert(mr.role === null, 'mind reader got no guesser role');
   const jokers = cluePhase.currentRound!.activeJokerCards;
   assert(jokers.length === 2, 'both teams received a joker card');
+  // team-aware wheel: each team only draws a card its side can actually use
+  const mrTeamIdForWheel = cluePhase.players.find((p) => p.id === mr.playerId)!.teamId;
+  assert(
+    jokers.every((jk) => {
+      const expectedSide = jk.teamId === mrTeamIdForWheel ? 'mind_reader' : 'opposing';
+      return JOKER_CARDS[jk.cardId].side === expectedSide;
+    }),
+    'joker wheel deals each team a card matching its side (no dead cards)',
+  );
+
+  // "Geniş Halka" joker widens the scoring rings (pure scoring check, deterministic)
+  assert(ringForDistance(14) === 'miss', 'normal rings: 14 off is a miss');
+  assert(ringForDistance(14, true) === 'outer', 'wide rings: 14 off still scores (outer)');
+  const wideScore = computeRoundScore({
+    hiddenTarget: 50,
+    lockedPosition: 58, // 8 off: outer ring normally, inner ring when widened
+    elapsedMs: 0,
+    totalMs: DEFAULT_SETTINGS.roundTimeSeconds * 1000,
+    doubleOrNothingActive: false,
+    wideRings: true,
+    streakBefore: 0,
+  });
+  assert(wideScore.ring === 'inner' && wideScore.basePoints === 2, 'wide rings promote an 8-off guess to the inner ring (2p)');
 
   console.log('\n— Clue, needle, lock —');
   const clueP = once<{ clueText: string }>(guessers[0].socket, EVENTS.CLUE_REVEALED);

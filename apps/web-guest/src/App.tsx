@@ -743,6 +743,7 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
     (p) => p.teamId === mrTeamId && p.id !== round.mindReaderPlayerId && p.connected,
   );
   const canDrag = !isMindReader && (mrTeammates.length === 0 || me?.teamId === mrTeamId);
+  const wideRings = round.activeJokerCards.some((j) => j.cardId === 'wide_rings' && j.used);
 
   const submitClue = () => {
     const c = clueInput.trim();
@@ -798,6 +799,9 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
             leftLabel={round.conceptLeftLabel}
             rightLabel={round.conceptRightLabel}
             target={pickingTarget ? chosenTarget : isMindReader ? game.hiddenTarget : null}
+            wide={wideRings}
+            // the Mind Reader never moves the needle — hide it so only the target zone shows
+            hideNeedle={isMindReader && !pickingTarget}
             onChange={
               pickingTarget
                 ? setChosenTarget
@@ -1001,6 +1005,7 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
           leftLabel={round.conceptLeftLabel}
           rightLabel={round.conceptRightLabel}
           target={result.hiddenTarget}
+          wide={result.wideRingsActive}
           disabled
           locked
           showValue={false}
@@ -1008,9 +1013,17 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
         <p className="muted" style={{ textAlign: 'center', marginTop: 18 }}>
           Gizli hedef: <strong>{result.hiddenTarget}</strong> · Kilitlenen: <strong>{result.lockedNeedlePosition}</strong>
         </p>
+        {result.wideRingsActive && (
+          <p className="muted" style={{ textAlign: 'center' }}>🟢 Geniş Halka oynandı — halkalar genişledi.</p>
+        )}
+        {result.sabotageOffset !== 0 && (
+          <p className="muted" style={{ textAlign: 'center' }}>
+            🌀 Sabotaj! İbre {result.sabotageOffset > 0 ? 'sağa' : 'sola'} {Math.abs(result.sabotageOffset)} birim kaydırıldı.
+          </p>
+        )}
         {result.opposingGuessCorrect !== null && (
           <p className="muted" style={{ textAlign: 'center' }}>
-            Bonus tahmin: {result.opposingGuessCorrect ? '✅ doğru (+1 rakip takıma)' : '❌ yanlış'}
+            Bonus tahmin: {result.opposingGuessCorrect ? '✅ doğru (rakip takıma puan)' : '❌ yanlış'}
           </p>
         )}
       </div>

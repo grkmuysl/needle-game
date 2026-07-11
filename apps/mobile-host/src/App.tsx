@@ -876,6 +876,7 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
     (p) => p.teamId === mindReader?.teamId && p.id !== round.mindReaderPlayerId && p.connected,
   );
   const canDrag = !isMindReader && (mrTeammates.length === 0 || me?.teamId === mindReader?.teamId);
+  const wideRings = round.activeJokerCards.some((j) => j.cardId === 'wide_rings' && j.used);
 
   const submitClue = () => {
     const c = clueInput.trim();
@@ -927,6 +928,9 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
             leftLabel={round.conceptLeftLabel}
             rightLabel={round.conceptRightLabel}
             target={pickingTarget ? chosenTarget : isMindReader ? game.hiddenTarget : null}
+            wide={wideRings}
+            // the Mind Reader never moves the needle — hide it so only the target zone shows
+            hideNeedle={isMindReader && !pickingTarget}
             onChange={
               pickingTarget
                 ? setChosenTarget
@@ -1051,6 +1055,7 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
             leftLabel={round.conceptLeftLabel}
             rightLabel={round.conceptRightLabel}
             target={result.hiddenTarget}
+            wide={result.wideRingsActive}
             disabled
             locked
             showValue={false}
@@ -1059,9 +1064,15 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
         <Text style={[s.muted, { marginTop: 16 }]}>
           Gizli hedef: {result.hiddenTarget} · Kilitlenen: {result.lockedNeedlePosition}
         </Text>
+        {result.wideRingsActive && <Text style={s.muted}>🟢 Geniş Halka oynandı — halkalar genişledi.</Text>}
+        {result.sabotageOffset !== 0 && (
+          <Text style={s.muted}>
+            🌀 Sabotaj! İbre {result.sabotageOffset > 0 ? 'sağa' : 'sola'} {Math.abs(result.sabotageOffset)} birim kaydırıldı.
+          </Text>
+        )}
         {result.opposingGuessCorrect !== null && (
           <Text style={s.muted}>
-            Bonus tahmin: {result.opposingGuessCorrect ? '✅ doğru (+1 rakip takıma)' : '❌ yanlış'}
+            Bonus tahmin: {result.opposingGuessCorrect ? '✅ doğru (rakip takıma puan)' : '❌ yanlış'}
           </Text>
         )}
       </Card>

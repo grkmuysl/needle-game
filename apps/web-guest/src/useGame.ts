@@ -44,7 +44,7 @@ export interface GameClient {
     submitGuess: (position: number) => void;
     submitOpposingGuess: (side: 'left' | 'right') => void;
     submitSpyVote: (suspectId: string) => void;
-    useJoker: (cardId: string) => void;
+    useJoker: (cardId: string, direction?: 'left' | 'right') => void;
     sendChat: (message: string) => void;
     nextRound: () => void;
     playAgain: () => void;
@@ -207,7 +207,8 @@ export function useGame(): GameClient {
         socketRef.current?.emit(EVENTS.SUBMIT_OPPOSING_GUESS, { roomCode, side }),
       submitSpyVote: (suspectId: string) =>
         socketRef.current?.emit(EVENTS.SUBMIT_SPY_VOTE, { roomCode, suspectId }),
-      useJoker: (cardId: string) => socketRef.current?.emit(EVENTS.USE_JOKER_CARD, { roomCode, cardId }),
+      useJoker: (cardId: string, direction?: 'left' | 'right') =>
+        socketRef.current?.emit(EVENTS.USE_JOKER_CARD, { roomCode, cardId, direction }),
       sendChat: (message: string) => socketRef.current?.emit(EVENTS.SEND_CHAT_MESSAGE, { roomCode, message }),
       nextRound: () => socketRef.current?.emit(EVENTS.NEXT_ROUND, { roomCode }),
       playAgain: () => socketRef.current?.emit(EVENTS.PLAY_AGAIN, { roomCode }),

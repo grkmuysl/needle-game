@@ -106,6 +106,8 @@ export interface SubmitOpposingGuessPayload {
 export interface UseJokerCardPayload {
   roomCode: string;
   cardId: JokerCardId;
+  /** "Sabotaj" joker only: which way to shift the final locked needle */
+  direction?: 'left' | 'right';
 }
 
 export interface SendChatMessagePayload {
@@ -201,6 +203,10 @@ export interface RoundResultPayload {
   /** streak bonus points included in scoreAwarded, for the reveal UI */
   streakBonus: ScoreAward[];
   ringLabel: 'bullseye' | 'inner' | 'outer' | 'miss';
+  /** "Sabotaj" joker: signed offset applied to the locked needle this round (0 if unused) */
+  sabotageOffset: number;
+  /** "Geniş Halka" joker: the scoring rings were widened this round */
+  wideRingsActive: boolean;
   /** solo mode only: each guesser's result + the clue giver's earned points */
   soloResults?: SoloPlayerResult[];
   soloMindReaderPoints?: number;

@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { PanResponder, StyleSheet, Text, View } from 'react-native';
-import { SCORING_RINGS } from '@needle/shared';
+import { SCORING_RINGS, WIDE_SCORING_RINGS } from '@needle/shared';
 import { COLORS } from '../theme';
 
 interface DialProps {
@@ -11,10 +11,15 @@ interface DialProps {
   disabled?: boolean;
   locked?: boolean;
   target?: number | null;
+  /** "Geniş Halka" joker: draw the widened scoring rings */
+  wide?: boolean;
+  /** hide the guess needle entirely (e.g. the Mind Reader, who never moves it) */
+  hideNeedle?: boolean;
   showValue?: boolean;
 }
 
-export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked, target, showValue = true }: DialProps) {
+export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked, target, wide, hideNeedle, showValue = true }: DialProps) {
+  const rings = wide ? WIDE_SCORING_RINGS : SCORING_RINGS;
   const [trackWidth, setTrackWidth] = useState(0);
   const trackX = useRef(0);
   const widthRef = useRef(0);
@@ -69,13 +74,13 @@ export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked,
         <View style={[styles.gradientSeg, { left: '50%', width: '50%', backgroundColor: COLORS.cool }]} />
         {target != null && (
           <>
-            <View style={[styles.zone, { backgroundColor: 'rgba(255,255,255,0.35)' }, zoneStyle(SCORING_RINGS.outer.maxDistance)]} />
-            <View style={[styles.zone, { backgroundColor: 'rgba(255,255,255,0.55)' }, zoneStyle(SCORING_RINGS.inner.maxDistance)]} />
-            <View style={[styles.zone, { backgroundColor: '#fff' }, zoneStyle(SCORING_RINGS.bullseye.maxDistance)]} />
+            <View style={[styles.zone, { backgroundColor: 'rgba(255,255,255,0.35)' }, zoneStyle(rings.outer.maxDistance)]} />
+            <View style={[styles.zone, { backgroundColor: 'rgba(255,255,255,0.55)' }, zoneStyle(rings.inner.maxDistance)]} />
+            <View style={[styles.zone, { backgroundColor: '#fff' }, zoneStyle(rings.bullseye.maxDistance)]} />
             <View style={[styles.tick, { left: `${target}%` }]} />
           </>
         )}
-        <View style={[styles.needle, { left: `${value}%` }, locked && styles.needleLocked]} />
+        {!hideNeedle && <View style={[styles.needle, { left: `${value}%` }, locked && styles.needleLocked]} />}
       </View>
       {showValue && <Text style={styles.value}>{value}</Text>}
     </View>

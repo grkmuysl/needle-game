@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { SCORING_RINGS } from '@needle/shared';
+import { SCORING_RINGS, WIDE_SCORING_RINGS } from '@needle/shared';
 
 interface DialProps {
   value: number;
@@ -10,10 +10,15 @@ interface DialProps {
   locked?: boolean;
   /** Mind Reader / reveal: show the hidden target zone rings */
   target?: number | null;
+  /** "Geniş Halka" joker: draw the widened scoring rings */
+  wide?: boolean;
+  /** hide the guess needle entirely (e.g. the Mind Reader, who never moves it) */
+  hideNeedle?: boolean;
   showValue?: boolean;
 }
 
-export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked, target, showValue = true }: DialProps) {
+export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked, target, wide, hideNeedle, showValue = true }: DialProps) {
+  const rings = wide ? WIDE_SCORING_RINGS : SCORING_RINGS;
   const trackRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
 
@@ -76,13 +81,13 @@ export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked,
       >
         {target != null && (
           <>
-            <div className="target-zone outer" style={zone(SCORING_RINGS.outer.maxDistance)} />
-            <div className="target-zone inner" style={zone(SCORING_RINGS.inner.maxDistance)} />
-            <div className="target-zone bullseye" style={zone(SCORING_RINGS.bullseye.maxDistance)} />
+            <div className="target-zone outer" style={zone(rings.outer.maxDistance)} />
+            <div className="target-zone inner" style={zone(rings.inner.maxDistance)} />
+            <div className="target-zone bullseye" style={zone(rings.bullseye.maxDistance)} />
             <div className="target-tick" style={{ left: `${target}%` }} />
           </>
         )}
-        <div className={`dial-needle${locked ? ' locked' : ''}`} style={{ left: `${value}%` }} />
+        {!hideNeedle && <div className={`dial-needle${locked ? ' locked' : ''}`} style={{ left: `${value}%` }} />}
       </div>
       {showValue && <div className="dial-value">{value}</div>}
     </div>

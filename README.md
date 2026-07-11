@@ -132,10 +132,14 @@ yeniden başlatılmadan soru ekleyip çıkarabilirsin.
   tahmin yapar (+1).
 - Sürenin %75'i geçince maksimum puan İç Halka değerine düşer (zaman baskısı).
 - Tahminciler arasında gizli bir **Casus** olabilir (ayarlardan açılıp kapanır).
-- Tur başında takımlar **joker çarkından** kart kazanır: Çift İpucu, Dondur,
-  Ya Hep Ya Hiç (ayarlardan açılıp kapanır; anlamları lobideki "Jokerler ne işe
-  yarar?" modalında yazar). **Ya Hep Ya Hiç** yalnızca Akıl Okuyucu'nun takımına
-  dağıtılır (puanı yalnızca o takım kazanır).
+- Tur başında takımlar **joker çarkından** kart kazanır (ayarlardan açılıp
+  kapanır; anlamları lobideki "Jokerler ne işe yarar?" modalında yazar). Çark
+  **takım-farkındalıklı**: her takıma yalnızca kullanabileceği kartlar düşer,
+  ölü kart gelmez.
+  - **Akıl Okuyucu'nun (tahmin eden) takımı:** Çift İpucu (ikinci ipucu kelimesi),
+    Ya Hep Ya Hiç (isabet 2×, ıska 0), Geniş Halka (bu tur puanlama halkaları genişler).
+  - **Rakip (izleyen) takım:** Dondur (süreden 15 sn çalar), Çifte Bahis (sol/sağ
+    bonus +1 yerine +2), Sabotaj (kilitlenen ibreyi seçtiği yöne 10 birim kaydırır).
 - Turlar arası **round_intro** ekranında geri sayım gösterilir (kaç saniye sonra
   başlayacağı bellidir).
 - **Odadan çıkış:** herkes lobiden/oyun sonundan odadan çıkabilir; **oda sahibi

@@ -95,6 +95,8 @@ export interface Round {
   introDeadlineAt: number | null;
   /** Double Clue joker raises this to 2 */
   maxClues: number;
+  /** "Sabotaj" joker: signed offset (±10) the opposing team applies to the final locked needle */
+  sabotageOffset: number;
   needlePosition: number | null; // shared live value, updated during guessing_phase
   lockedNeedlePosition: number | null;
   opposingGuessSide: 'left' | 'right' | null; // bonus guess
@@ -139,13 +141,24 @@ export interface ClientRoomState extends Omit<RoomState, 'currentRound' | 'round
   roundHistory: ClientRound[];
 }
 
-export type JokerCardId = 'double_clue' | 'freeze' | 'double_or_nothing';
+export type JokerCardId =
+  | 'double_clue'
+  | 'double_or_nothing'
+  | 'wide_rings'
+  | 'freeze'
+  | 'double_bet'
+  | 'sabotage';
+
+/** Which team a joker belongs to: the guessing (Mind Reader's) team or the watching one. */
+export type JokerSide = 'mind_reader' | 'opposing';
 
 export interface JokerCardDef {
   id: JokerCardId;
   name: string;
   emoji: string;
   description: string;
+  /** the wheel only deals a card to the team that can actually use it */
+  side: JokerSide;
 }
 
 export type PlayerRole = 'spy' | 'player';
