@@ -8,7 +8,10 @@ import {
   GAME_LIMITS,
   JOKER_CARD_IDS,
   computeRoundScore,
+  ringForDistance,
+  pointsForRing,
   type ChatMessageReceivedPayload,
+  type ClientRound,
   type ClientRoomState,
   type ConceptCard,
   type CreateRoomPayload,
@@ -23,8 +26,10 @@ import {
   type ScoreAward,
   type SendChatMessagePayload,
   type SkipRoundPayload,
+  type SoloPlayerResult,
   type SpyVoteResultPayload,
   type SubmitCluePayload,
+  type SubmitGuessPayload,
   type SubmitSpyVotePayload,
   type SwitchTeamPayload,
   type UpdateSettingsPayload,
@@ -70,10 +75,11 @@ function shuffle<T>(arr: T[]): T[] {
  * that goes over the wire. They only ever travel via the private
  * your_hidden_target / your_role events and the post-lock round_result reveal.
  */
-function sanitizeRound(round: Round | null) {
+function sanitizeRound(round: Round | null): ClientRound | null {
   if (!round) return null;
-  const { hiddenTarget: _t, spyPlayerId: _s, ...safe } = round;
-  return safe;
+  const { hiddenTarget: _t, spyPlayerId: _s, guesses, ...safe } = round;
+  // expose only WHO has locked a solo guess, never the positions (pre-reveal privacy)
+  return { ...safe, lockedGuesserIds: guesses.map((g) => g.playerId) };
 }
 
 function sanitizeState(state: RoomState): ClientRoomState {
@@ -97,6 +103,7 @@ export class GameServer {
     socket.on(EVENTS.SUBMIT_CLUE, (p: SubmitCluePayload) => this.guard(socket, () => this.submitClue(socket, p)));
     socket.on(EVENTS.MOVE_NEEDLE, (p: MoveNeedlePayload) => this.guard(socket, () => this.moveNeedle(socket, p)));
     socket.on(EVENTS.LOCK_NEEDLE, () => this.guard(socket, () => this.lockNeedle(socket)));
+    socket.on(EVENTS.SUBMIT_GUESS, (p: SubmitGuessPayload) => this.guard(socket, () => this.submitGuess(socket, p)));
     socket.on(EVENTS.SUBMIT_OPPOSING_GUESS, (p: SubmitOpposingGuessPayload) => this.guard(socket, () => this.submitOpposingGuess(socket, p)));
     socket.on(EVENTS.USE_JOKER_CARD, (p: UseJokerCardPayload) => this.guard(socket, () => this.useJokerCard(socket, p)));
     socket.on(EVENTS.SEND_CHAT_MESSAGE, (p: SendChatMessagePayload) => this.guard(socket, () => this.sendChat(socket, p)));
@@ -174,6 +181,7 @@ export class GameServer {
       targetRangeMax: Math.max(55, Math.min(100, Number(s?.targetRangeMax ?? base.targetRangeMax))),
       teamAssignment: s?.teamAssignment === 'manual' || s?.teamAssignment === 'random' ? s.teamAssignment : base.teamAssignment,
       targetMode: s?.targetMode === 'manual' || s?.targetMode === 'auto' ? s.targetMode : base.targetMode,
+      gameMode: s?.gameMode === 'solo' || s?.gameMode === 'teams' ? s.gameMode : base.gameMode,
       categories: Array.isArray(s?.categories)
         ? Array.from(new Set(s.categories.filter((c): c is string => typeof c === 'string' && c.trim().length > 0))).slice(0, 50)
         : [...base.categories],
@@ -204,6 +212,7 @@ export class GameServer {
       teamId: 'team_red',
       connected: true,
       avatar: this.sanitizeAvatar(payload?.avatar) ?? AVATARS[0],
+      score: 0,
     };
 
     const room: ServerRoom = {
@@ -270,6 +279,7 @@ export class GameServer {
       teamId: assignedTeamId,
       connected: true,
       avatar,
+      score: 0,
     };
     room.state.players.push(player);
     room.sockets.set(player.id, socket.id);
@@ -318,7 +328,12 @@ export class GameServer {
     const round = room.state.currentRound;
     if (round && room.state.status !== 'reveal_phase' && room.state.status !== 'game_over') {
       if (player.id === round.mindReaderPlayerId) {
-        socket.emit(EVENTS.YOUR_HIDDEN_TARGET, { hiddenTarget: round.hiddenTarget });
+        // manual/solo: the clue giver hasn't chosen a target until they've submitted, so
+        // don't leak the rolled placeholder back to them before they place it
+        const manual = room.state.settings.targetMode === 'manual' || room.state.settings.gameMode === 'solo';
+        if (!manual || round.clueText !== null) {
+          socket.emit(EVENTS.YOUR_HIDDEN_TARGET, { hiddenTarget: round.hiddenTarget });
+        }
       } else {
         socket.emit(EVENTS.YOUR_ROLE, { role: player.id === round.spyPlayerId ? 'spy' : 'player' });
       }
@@ -334,9 +349,11 @@ export class GameServer {
     if (room.state.status !== 'lobby') return this.error(socket, 'bad_phase', 'Oyun zaten başladı.');
     if (room.state.players.length < GAME_LIMITS.minPlayers)
       return this.error(socket, 'not_enough_players', `En az ${GAME_LIMITS.minPlayers} oyuncu gerekli.`);
-    // manual team mode can produce an empty team — the round loop needs both sides
-    const emptyTeam = room.state.teams.find((t) => !room.state.players.some((p) => p.teamId === t.id));
-    if (emptyTeam) return this.error(socket, 'empty_team', `Her takımda en az bir oyuncu olmalı (${emptyTeam.name} boş).`);
+    // team mode needs both sides populated; solo mode has no teams so this check is skipped
+    if (room.state.settings.gameMode === 'teams') {
+      const emptyTeam = room.state.teams.find((t) => !room.state.players.some((p) => p.teamId === t.id));
+      if (emptyTeam) return this.error(socket, 'empty_team', `Her takımda en az bir oyuncu olmalı (${emptyTeam.name} boş).`);
+    }
 
     room.mindReaderOrder = shuffle(room.state.players.map((p) => p.id));
     room.state.totalRounds = room.state.players.length;
@@ -353,9 +370,11 @@ export class GameServer {
     const { targetRangeMin: min, targetRangeMax: max } = room.state.settings;
     const hiddenTarget = min + randomInt(max - min + 1);
 
+    const solo = room.state.settings.gameMode === 'solo';
     const mindReaderPlayerId = room.mindReaderOrder[(roundNumber - 1) % room.mindReaderOrder.length];
     const guessers = room.state.players.filter((p) => p.id !== mindReaderPlayerId);
-    const spyPlayerId = room.state.settings.spyRoleEnabled
+    // solo mode has no teams, so no spy and no joker cards (both are team mechanics)
+    const spyPlayerId = room.state.settings.spyRoleEnabled && !solo
       ? guessers[randomInt(guessers.length)].id
       : null;
 
@@ -374,13 +393,14 @@ export class GameServer {
       activeJokerCards: [],
       scoreAwarded: [],
       spyVoteCount: 0,
+      guesses: [],
       startedAt: 0,
       deadlineAt: null,
     };
     room.spyVotes.clear();
 
     // Joker wheel: server picks the result now, clients replay the same seeded spin (§2.6)
-    if (room.state.settings.jokerCardsEnabled) {
+    if (room.state.settings.jokerCardsEnabled && !solo) {
       for (const team of room.state.teams) {
         const members = room.state.players.filter((p) => p.teamId === team.id);
         if (members.length === 0) continue;
@@ -406,7 +426,8 @@ export class GameServer {
     // Private payloads — targeted sockets only, never the room broadcast (§6).
     // In manual target mode the Mind Reader will place the target with their clue,
     // so the rolled placeholder is never revealed to anyone.
-    if (room.state.settings.targetMode === 'auto') {
+    // solo mode always has the clue giver place the target, so treat it like manual
+    if (room.state.settings.targetMode === 'auto' && !solo) {
       this.socketOf(room, mindReaderPlayerId)?.emit(EVENTS.YOUR_HIDDEN_TARGET, { hiddenTarget });
     }
     for (const guesser of guessers) {
@@ -443,8 +464,8 @@ export class GameServer {
     if (!clue) return this.error(socket, 'invalid_clue', 'İpucu boş olamaz.');
 
     if (room.state.status === 'clue_phase' || (room.state.status === 'round_intro' && round.clueText === null)) {
-      // manual target mode: the Mind Reader places the hidden target together with the clue
-      if (room.state.settings.targetMode === 'manual') {
+      // manual target mode (and solo, which always is): the Mind Reader places the hidden target with the clue
+      if (room.state.settings.targetMode === 'manual' || room.state.settings.gameMode === 'solo') {
         const t = Math.round(Number(payload?.targetPosition));
         if (!Number.isFinite(t))
           return this.error(socket, 'target_required', 'Hedef konumunu da kadranda seçmelisin.');
@@ -483,8 +504,12 @@ export class GameServer {
   private armAutoLock(room: ServerRoom, round: Round): void {
     this.clearPhaseTimer(room);
     if (!round.deadlineAt) return;
+    const solo = room.state.settings.gameMode === 'solo';
     room.phaseTimer = setTimeout(() => {
-      if (room.state.currentRound === round && room.state.status === 'guessing_phase' && round.lockedNeedlePosition === null) {
+      if (room.state.currentRound !== round || room.state.status !== 'guessing_phase') return;
+      if (solo) {
+        this.finalizeSoloRound(room, round); // deadline hit — score whatever guesses came in
+      } else if (round.lockedNeedlePosition === null) {
         this.doLock(room, round);
       }
     }, Math.max(0, round.deadlineAt - Date.now()));
@@ -510,6 +535,7 @@ export class GameServer {
     const room = this.roomOf(socket);
     const round = room?.state.currentRound;
     if (!room || !round || room.state.status !== 'guessing_phase' || round.lockedNeedlePosition !== null) return;
+    if (room.state.settings.gameMode === 'solo') return; // solo dials are private and client-side only
     if (!this.mayHandleNeedle(room, round, socket.data.playerId))
       return this.error(socket, 'wrong_team', 'İbreyi sadece Akıl Okuyucu’nun takımı oynatabilir.');
 
@@ -525,9 +551,42 @@ export class GameServer {
     const round = room?.state.currentRound;
     if (!room || !round || room.state.status !== 'guessing_phase' || round.lockedNeedlePosition !== null)
       return this.error(socket, 'bad_phase', 'Şu anda kilitleyemezsin.');
+    if (room.state.settings.gameMode === 'solo')
+      return this.error(socket, 'bad_mode', 'Bu modda herkes kendi tahminini kilitler.');
     if (!this.mayHandleNeedle(room, round, socket.data.playerId))
       return this.error(socket, 'wrong_team', 'İbreyi sadece Akıl Okuyucu’nun takımı kilitleyebilir.');
     this.doLock(room, round);
+  }
+
+  /** Solo mode: a guesser locks their own personal guess. Finalizes once everyone has. */
+  private submitGuess(socket: Socket, payload: SubmitGuessPayload): void {
+    const room = this.roomOf(socket);
+    const round = room?.state.currentRound;
+    if (!room || !round || room.state.status !== 'guessing_phase')
+      return this.error(socket, 'bad_phase', 'Şu anda tahmin yapamazsın.');
+    if (room.state.settings.gameMode !== 'solo')
+      return this.error(socket, 'bad_mode', 'Bu oda takım modunda.');
+    if (round.clueText === null) return this.error(socket, 'no_clue', 'Önce ipucu bekleniyor.');
+    const player = this.playerOf(socket, room);
+    if (!player) return this.error(socket, 'no_room', 'Bir odada değilsin.');
+    if (player.id === round.mindReaderPlayerId)
+      return this.error(socket, 'is_clue_giver', 'Kelimeyi veren tahmin yapmaz.');
+    if (round.guesses.some((g) => g.playerId === player.id))
+      return this.error(socket, 'already_guessed', 'Tahminini zaten kilitledin.');
+
+    const pos = Math.round(Number(payload?.position));
+    if (!Number.isFinite(pos)) return this.error(socket, 'invalid_guess', 'Geçersiz tahmin.');
+    round.guesses.push({ playerId: player.id, position: Math.min(100, Math.max(0, pos)) });
+
+    // finalize as soon as every connected guesser has locked in
+    const pending = room.state.players.filter(
+      (p) => p.connected && p.id !== round.mindReaderPlayerId && !round.guesses.some((g) => g.playerId === p.id),
+    );
+    if (pending.length === 0) {
+      this.finalizeSoloRound(room, round);
+    } else {
+      this.broadcastState(room);
+    }
   }
 
   private doLock(room: ServerRoom, round: Round): void {
@@ -559,6 +618,8 @@ export class GameServer {
     const round = room?.state.currentRound;
     if (!room || !round || room.state.status !== 'guessing_phase' || round.lockedNeedlePosition === null)
       return this.error(socket, 'bad_phase', 'Bonus tahmin için doğru an değil.');
+    if (room.state.settings.gameMode === 'solo')
+      return this.error(socket, 'bad_mode', 'Bu modda bonus tahmin yok.');
     if (round.opposingGuessSide !== null) return this.error(socket, 'already_guessed', 'Bonus tahmin zaten yapıldı.');
 
     const player = this.playerOf(socket, room);
@@ -645,6 +706,68 @@ export class GameServer {
     }
   }
 
+  /**
+   * Solo mode scoring: each guesser earns ring points by distance to the target;
+   * the closest guesser(s) get 2×, and the clue giver earns the closest guesser's
+   * (pre-double) ring value. No spy vote — straight to the reveal.
+   */
+  private finalizeSoloRound(room: ServerRoom, round: Round): void {
+    this.clearPhaseTimer(room);
+    const target = round.hiddenTarget;
+    const guesserPlayers = room.state.players.filter((p) => p.id !== round.mindReaderPlayerId);
+    const submitted = round.guesses;
+    const minDist = submitted.length ? Math.min(...submitted.map((g) => Math.abs(g.position - target))) : Infinity;
+
+    const soloResults: SoloPlayerResult[] = [];
+    const awards: ScoreAward[] = [];
+
+    for (const p of guesserPlayers) {
+      const g = submitted.find((x) => x.playerId === p.id);
+      if (!g) {
+        soloResults.push({ playerId: p.id, guess: null, ring: 'miss', points: 0, isClosest: false });
+        continue;
+      }
+      const ring = ringForDistance(g.position - target);
+      const base = pointsForRing(ring);
+      const isClosest = Math.abs(g.position - target) === minDist;
+      const points = isClosest ? base * 2 : base; // closest guesser(s) win the 2× bonus
+      soloResults.push({ playerId: p.id, guess: g.position, ring, points, isClosest });
+      if (points > 0) awards.push({ playerId: p.id, points });
+    }
+
+    // the clue giver is rewarded for a readable clue: the best (closest) ring value
+    const bestBase = submitted.length
+      ? Math.max(...submitted.map((g) => pointsForRing(ringForDistance(g.position - target))))
+      : 0;
+    if (bestBase > 0) awards.push({ playerId: round.mindReaderPlayerId, points: bestBase });
+
+    for (const a of awards) {
+      const pl = room.state.players.find((p) => p.id === a.playerId);
+      if (pl && a.playerId) pl.score += a.points;
+    }
+    round.scoreAwarded = awards;
+
+    const closest = submitted.find((g) => Math.abs(g.position - target) === minDist);
+    const headlineRing = closest ? ringForDistance(closest.position - target) : 'miss';
+
+    room.state.status = 'reveal_phase';
+    const result: RoundResultPayload = {
+      hiddenTarget: target,
+      lockedNeedlePosition: closest ? closest.position : target,
+      scoreAwarded: awards,
+      spyPlayerId: null,
+      spyVotePending: false,
+      opposingGuessCorrect: null,
+      timeDecayApplied: false,
+      streakBonus: [],
+      ringLabel: headlineRing,
+      soloResults,
+      soloMindReaderPoints: bestBase,
+    };
+    this.io.to(room.state.roomCode).emit(EVENTS.ROUND_RESULT, result);
+    this.broadcastState(room);
+  }
+
   private submitSpyVote(socket: Socket, payload: SubmitSpyVotePayload): void {
     const room = this.roomOf(socket);
     const round = room?.state.currentRound;
@@ -726,6 +849,7 @@ export class GameServer {
     room.state.roundHistory = [];
     room.state.totalRounds = 0;
     room.state.players = room.state.players.filter((p) => p.connected);
+    for (const p of room.state.players) p.score = 0;
     for (const team of room.state.teams) {
       team.score = 0;
       team.streak = 0;

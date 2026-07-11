@@ -10,7 +10,15 @@ import {
 } from '@needle/shared';
 import { useGame, type GameClient, SERVER_URL } from './useGame';
 import { Dial } from './components/Dial';
-import { ChatPanel, Confetti, JokerBadge, JokerWheel, RoundTimer, Scoreboard } from './components/parts';
+import {
+  ChatPanel,
+  Confetti,
+  JokerBadge,
+  JokerWheel,
+  PlayerScoreboard,
+  RoundTimer,
+  Scoreboard,
+} from './components/parts';
 
 const RING_NAMES: Record<RoundResultPayload['ringLabel'], string> = {
   bullseye: '🎯 TAM İSABET!',
@@ -40,12 +48,25 @@ export default function App() {
       {room?.status === 'lobby' && <LobbyScreen game={game} room={room} />}
       {room?.status === 'round_intro' && <RoundIntroScreen game={game} room={room} />}
       {(room?.status === 'clue_phase' || room?.status === 'guessing_phase') && room.currentRound && (
-        <PlayScreen game={game} room={room} round={room.currentRound} />
+        room.settings.gameMode === 'solo' ? (
+          <SoloPlayScreen game={game} room={room} round={room.currentRound} />
+        ) : (
+          <PlayScreen game={game} room={room} round={room.currentRound} />
+        )
       )}
       {(room?.status === 'reveal_phase' || room?.status === 'spy_vote') && room.currentRound && (
-        <RevealScreen game={game} room={room} round={room.currentRound} />
+        room.settings.gameMode === 'solo' ? (
+          <SoloRevealScreen game={game} room={room} round={room.currentRound} />
+        ) : (
+          <RevealScreen game={game} room={room} round={room.currentRound} />
+        )
       )}
-      {room?.status === 'game_over' && <GameOverScreen game={game} room={room} />}
+      {room?.status === 'game_over' &&
+        (room.settings.gameMode === 'solo' ? (
+          <SoloGameOverScreen game={game} room={room} />
+        ) : (
+          <GameOverScreen game={game} room={room} />
+        ))}
       {game.error && <div className="error-toast">{game.error}</div>}
     </div>
   );
@@ -69,6 +90,7 @@ function JoinScreen({ game }: { game: GameClient }) {
   const [avatar, setAvatar] = useState(AVATARS[0]);
   const [teamMode, setTeamMode] = useState<'random' | 'manual'>('random');
   const [targetMode, setTargetMode] = useState<'auto' | 'manual'>('auto');
+  const [gameMode, setGameMode] = useState<'teams' | 'solo'>('teams');
 
   return (
     <div className="card">
@@ -128,6 +150,23 @@ function JoinScreen({ game }: { game: GameClient }) {
       ) : (
         <>
           <div className="field">
+            <label>Oyun Modu</label>
+            <div className="time-chips">
+              <button className={gameMode === 'teams' ? 'active' : ''} onClick={() => setGameMode('teams')}>
+                👥 Takımlar
+              </button>
+              <button className={gameMode === 'solo' ? 'active' : ''} onClick={() => setGameMode('solo')}>
+                🎯 Herkes Tek
+              </button>
+            </div>
+            <p className="muted">
+              {gameMode === 'teams'
+                ? 'İki takım yarışır; ibreyi Akıl Okuyucu’nun takımı oynatır.'
+                : 'Takım yok — kelimeyi veren hedefi koyar, herkes kendi tahminini yapar, en yakın 2× puan alır.'}
+            </p>
+          </div>
+          {gameMode === 'teams' && (
+          <div className="field">
             <label>Takımlar</label>
             <div className="time-chips">
               <button className={teamMode === 'random' ? 'active' : ''} onClick={() => setTeamMode('random')}>
@@ -143,6 +182,8 @@ function JoinScreen({ game }: { game: GameClient }) {
                 : 'Lobide herkes istediği takıma kendisi geçer.'}
             </p>
           </div>
+          )}
+          {gameMode === 'teams' && (
           <div className="field">
             <label>Gizli Hedef</label>
             <div className="time-chips">
@@ -159,13 +200,16 @@ function JoinScreen({ game }: { game: GameClient }) {
                 : 'Akıl Okuyucu hem kelimeyi hem de hedefin kadrandaki yerini kendisi seçer.'}
             </p>
           </div>
+          )}
           <p className="muted" style={{ marginBottom: 12 }}>
             Normalde oda mobil (host) uygulamadan kurulur — bu sekme tarayıcıdan hızlı deneme içindir.
           </p>
           <button
             className="btn cool"
             disabled={!name.trim()}
-            onClick={() => game.actions.createRoom(name, { teamAssignment: teamMode, targetMode }, avatar)}
+            onClick={() =>
+              game.actions.createRoom(name, { gameMode, teamAssignment: teamMode, targetMode }, avatar)
+            }
           >
             ODA KUR 🏠
           </button>
@@ -219,6 +263,7 @@ function PackPicker({ game, room, isHost }: { game: GameClient; room: ClientRoom
 function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
   const me = useMe(game);
   const canStart = room.players.length >= GAME_LIMITS.minPlayers;
+  const solo = room.settings.gameMode === 'solo';
 
   return (
     <>
@@ -228,38 +273,65 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
       </div>
       <div className="card">
         <h2>Oyuncular ({room.players.length})</h2>
-        <p className="muted" style={{ marginBottom: 10 }}>
-          {room.settings.teamAssignment === 'manual'
-            ? '✋ Takımlar elle seçiliyor — istediğin takıma geç!'
-            : '🎲 Takımlar rastgele dağıtıldı.'}
-        </p>
-        <div className="teams-lobby">
-          {room.teams.map((team) => {
-            const members = room.players.filter((p) => p.teamId === team.id);
-            const canJoin = room.settings.teamAssignment === 'manual' && me != null && me.teamId !== team.id;
-            return (
-              <div key={team.id} className={`team-box ${team.id}`}>
-                <div className="team-box-head">
-                  <span>{team.name}</span>
-                  {canJoin && (
-                    <button onClick={() => game.actions.switchTeam(team.id)}>Geç ⇄</button>
-                  )}
+        {solo ? (
+          <>
+            <p className="muted" style={{ marginBottom: 10 }}>
+              🎯 Herkes Tek — takım yok, herkes kendi için oynar.
+            </p>
+            <div className="lobby-players">
+              {room.players.map((p) => (
+                <div key={p.id} className={`player-chip${p.connected ? '' : ' disconnected'}`}>
+                  <span className="avatar">{p.avatar}</span>
+                  {p.displayName}
+                  {p.isHost && <span className="host-star">★</span>}
                 </div>
-                {members.length === 0 && <div className="team-empty">Henüz kimse yok</div>}
-                {members.map((p) => (
-                  <div key={p.id} className={`player-chip ${p.teamId ?? ''}${p.connected ? '' : ' disconnected'}`}>
-                    <span className="avatar">{p.avatar}</span>
-                    {p.displayName}
-                    {p.isHost && <span className="host-star">★</span>}
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="muted" style={{ marginBottom: 10 }}>
+              {room.settings.teamAssignment === 'manual'
+                ? '✋ Takımlar elle seçiliyor — istediğin takıma geç!'
+                : '🎲 Takımlar rastgele dağıtıldı.'}
+            </p>
+            <div className="teams-lobby">
+              {room.teams.map((team) => {
+                const members = room.players.filter((p) => p.teamId === team.id);
+                const canJoin = room.settings.teamAssignment === 'manual' && me != null && me.teamId !== team.id;
+                return (
+                  <div key={team.id} className={`team-box ${team.id}`}>
+                    <div className="team-box-head">
+                      <span>{team.name}</span>
+                      {canJoin && (
+                        <button onClick={() => game.actions.switchTeam(team.id)}>Geç ⇄</button>
+                      )}
+                    </div>
+                    {members.length === 0 && <div className="team-empty">Henüz kimse yok</div>}
+                    {members.map((p) => (
+                      <div key={p.id} className={`player-chip ${p.teamId ?? ''}${p.connected ? '' : ' disconnected'}`}>
+                        <span className="avatar">{p.avatar}</span>
+                        {p.displayName}
+                        {p.isHost && <span className="host-star">★</span>}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
       <div className="card">
         <h2>Ayarlar</h2>
+        <div className="toggle-row">
+          <div>
+            <div className="label">🎮 Oyun Modu</div>
+            <div className="sub">Oda kurulurken seçildi</div>
+          </div>
+          <strong>{solo ? '🎯 HERKES TEK' : '👥 TAKIMLAR'}</strong>
+        </div>
+        {!solo && (
         <div className="toggle-row">
           <div>
             <div className="label">🕵️ Casus Rolü</div>
@@ -278,6 +350,8 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
             <strong>{room.settings.spyRoleEnabled ? 'AÇIK' : 'KAPALI'}</strong>
           )}
         </div>
+        )}
+        {!solo && (
         <div className="toggle-row">
           <div>
             <div className="label">🎰 Joker Kartları</div>
@@ -296,6 +370,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
             <strong>{room.settings.jokerCardsEnabled ? 'AÇIK' : 'KAPALI'}</strong>
           )}
         </div>
+        )}
         <div className="toggle-row">
           <div className="label">⏱️ Tur Süresi</div>
           {me?.isHost ? (
@@ -314,6 +389,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
             <strong>{room.settings.roundTimeSeconds} sn</strong>
           )}
         </div>
+        {!solo && (
         <div className="toggle-row">
           <div>
             <div className="label">🎯 Gizli Hedef</div>
@@ -343,6 +419,8 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
             <strong>{room.settings.targetMode === 'manual' ? 'KENDİSİ' : 'RASTGELE'}</strong>
           )}
         </div>
+        )}
+        {!solo && (
         <div className="toggle-row">
           <div>
             <div className="label">👥 Takımlar</div>
@@ -372,6 +450,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
             <strong>{room.settings.teamAssignment === 'manual' ? 'ELLE' : 'RASTGELE'}</strong>
           )}
         </div>
+        )}
         <div className="toggle-row">
           <div>
             <div className="label">📚 Soru Paketleri</div>
@@ -403,6 +482,7 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
   const round = room.currentRound!;
   const isMindReader = round.mindReaderPlayerId === game.playerId;
   const mindReader = room.players.find((p) => p.id === round.mindReaderPlayerId);
+  const solo = room.settings.gameMode === 'solo';
 
   return (
     <>
@@ -411,18 +491,24 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
           Tur {round.roundNumber} / {room.totalRounds}
         </h2>
         <p className="muted">
-          Akıl Okuyucu: <strong>{mindReader?.avatar} {mindReader?.displayName}</strong>
+          {solo ? 'Kelimeyi veren' : 'Akıl Okuyucu'}: <strong>{mindReader?.avatar} {mindReader?.displayName}</strong>
         </p>
       </div>
       {isMindReader ? (
         <div className="role-card mr">
           <div className="big">🧠</div>
-          <h3>Sen Akıl Okuyucusun!</h3>
+          <h3>{solo ? 'Kelimeyi sen veriyorsun!' : 'Sen Akıl Okuyucusun!'}</h3>
           <p>
-            {room.settings.targetMode === 'manual'
+            {solo || room.settings.targetMode === 'manual'
               ? 'Gizli hedefi kadranda sen yerleştireceksin ve ona uyan ipucunu sen seçeceksin.'
               : 'Gizli hedefi yalnızca sen göreceksin. Grubu tam oraya çekecek tek bir ipucu bul.'}
           </p>
+        </div>
+      ) : solo ? (
+        <div className="role-card player">
+          <div className="big">🎯</div>
+          <h3>Herkes Tek!</h3>
+          <p>İpucuna göre kendi tahminini yap. Hedefe en yakın olan 2× puan kapar!</p>
         </div>
       ) : game.myRole === 'spy' ? (
         <div className="role-card spy">
@@ -445,6 +531,144 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
 }
 
 // ---- clue + guessing ----
+
+// ---- solo (free-for-all) play: clue giver places the target, everyone guesses privately ----
+
+function SoloPlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomState; round: ClientRound }) {
+  const me = useMe(game);
+  const isClueGiver = round.mindReaderPlayerId === game.playerId;
+  const clueGiver = room.players.find((p) => p.id === round.mindReaderPlayerId);
+  const [clueInput, setClueInput] = useState('');
+  const [chosenTarget, setChosenTarget] = useState(50);
+  const [myGuess, setMyGuess] = useState(50);
+  const guessers = room.players.filter((p) => p.id !== round.mindReaderPlayerId);
+  const lockedCount = round.lockedGuesserIds.length;
+  const iLocked = game.playerId != null && round.lockedGuesserIds.includes(game.playerId);
+
+  const submitClue = () => {
+    const c = clueInput.trim();
+    if (!c) return;
+    game.actions.submitClue(c, chosenTarget);
+    setClueInput('');
+  };
+
+  return (
+    <>
+      <PlayerScoreboard players={room.players} meId={game.playerId} />
+      <div className="mr-banner">
+        {isClueGiver
+          ? round.clueText
+            ? '🧠 Tahminler toplanıyor…'
+            : '🧠 SEN KELİMEYİ VERİYORSUN — hedefi yerleştir, ipucunu yaz'
+          : `🎯 Herkes Tek — ${clueGiver?.avatar} ${clueGiver?.displayName} kelimeyi veriyor`}
+      </div>
+
+      {isClueGiver ? (
+        <div className="card">
+          {!round.clueText ? (
+            <>
+              <div className="clue-display">
+                <div className="label">İPUCU</div>
+                <div className="muted">Kadranı sürükleyerek gizli hedefi yerleştir, sonra ipucunu yaz.</div>
+              </div>
+              <Dial
+                value={chosenTarget}
+                leftLabel={round.conceptLeftLabel}
+                rightLabel={round.conceptRightLabel}
+                target={chosenTarget}
+                onChange={setChosenTarget}
+                disabled={false}
+                locked={false}
+              />
+              <div className="field">
+                <label>Hedef: {chosenTarget} — bu konuma uyan ipucun</label>
+                <input
+                  className="input"
+                  value={clueInput}
+                  maxLength={GAME_LIMITS.maxClueLength}
+                  placeholder="Örn: karpuz"
+                  onChange={(e) => setClueInput(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && submitClue()}
+                />
+              </div>
+              <button className="btn" disabled={!clueInput.trim()} onClick={submitClue}>
+                İPUCUNU VER 💬
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="clue-display">
+                <div className="label">İPUCU</div>
+                <div className="clue">“{round.clueText}”</div>
+              </div>
+              <Dial
+                value={game.hiddenTarget ?? chosenTarget}
+                leftLabel={round.conceptLeftLabel}
+                rightLabel={round.conceptRightLabel}
+                target={game.hiddenTarget}
+                disabled
+                locked
+              />
+              <p className="muted" style={{ textAlign: 'center', marginTop: 8 }}>
+                Tahminler bekleniyor… <strong>{lockedCount}/{guessers.length}</strong> kilitledi
+              </p>
+              <RoundTimer round={round} totalSeconds={room.settings.roundTimeSeconds} />
+            </>
+          )}
+        </div>
+      ) : !round.clueText ? (
+        <div className="card waiting-pulse">
+          <span className="dot">🧠</span>
+          <div>
+            {clueGiver?.avatar} {clueGiver?.displayName} kelimeyi ve gizli hedefi seçiyor…
+          </div>
+          <div className="muted" style={{ marginTop: 6 }}>
+            Kavram kartı: <strong>{round.conceptLeftLabel}</strong> ⟷ <strong>{round.conceptRightLabel}</strong>
+          </div>
+        </div>
+      ) : iLocked ? (
+        <div className="card waiting-pulse">
+          <span className="dot">🔒</span>
+          <div>
+            Tahminini kilitledin! Diğerleri bekleniyor… <strong>{lockedCount}/{guessers.length}</strong>
+          </div>
+        </div>
+      ) : (
+        <div className="card">
+          <div className="clue-display">
+            <div className="label">İPUCU</div>
+            <div className="clue">“{round.clueText}”</div>
+          </div>
+          <Dial
+            value={myGuess}
+            leftLabel={round.conceptLeftLabel}
+            rightLabel={round.conceptRightLabel}
+            target={null}
+            onChange={setMyGuess}
+            disabled={false}
+            locked={false}
+          />
+          <RoundTimer round={round} totalSeconds={room.settings.roundTimeSeconds} />
+          <button className="btn green" onClick={() => game.actions.submitGuess(myGuess)}>
+            TAHMİNİ KİLİTLE 🔒 ({myGuess})
+          </button>
+          <p className="muted" style={{ textAlign: 'center', marginTop: 8 }}>
+            <strong>{lockedCount}/{guessers.length}</strong> oyuncu kilitledi
+          </p>
+        </div>
+      )}
+
+      <div className="card">
+        <ChatPanel chat={game.chat} onSend={game.actions.sendChat} />
+      </div>
+      {me?.isHost && (
+        <button className="btn ghost small" style={{ alignSelf: 'center' }} onClick={game.actions.skipRound}>
+          ⏭️ Turu Atla (puan verilmez)
+        </button>
+      )}
+    </>
+  );
+}
 
 function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomState; round: ClientRound }) {
   const me = useMe(game);
@@ -617,6 +841,69 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
 
 // ---- reveal ----
 
+function SoloRevealScreen({ game, room, round }: { game: GameClient; room: ClientRoomState; round: ClientRound }) {
+  const me = useMe(game);
+  const result = game.lastResult;
+  if (!result) return <div className="card muted">Sonuç bekleniyor…</div>;
+  const clueGiver = room.players.find((p) => p.id === round.mindReaderPlayerId);
+  const byPoints = [...(result.soloResults ?? [])].sort((a, b) => b.points - a.points);
+
+  return (
+    <>
+      <Confetti count={CONFETTI_BY_RING[result.ringLabel]} />
+      <PlayerScoreboard players={room.players} meId={game.playerId} />
+      <div className="card">
+        <div className="result-points">
+          <div className="ring-name">{RING_NAMES[result.ringLabel]}</div>
+          <div className="muted">
+            Gizli hedef: <strong>{result.hiddenTarget}</strong>
+          </div>
+        </div>
+        <Dial
+          value={result.hiddenTarget}
+          leftLabel={round.conceptLeftLabel}
+          rightLabel={round.conceptRightLabel}
+          target={result.hiddenTarget}
+          disabled
+          locked
+          showValue={false}
+        />
+        <div className="solo-results">
+          <div className="solo-result mr">
+            <span className="avatar">{clueGiver?.avatar}</span>
+            <span className="pname">{clueGiver?.displayName} · kelimeyi verdi</span>
+            <span className="pts">+{result.soloMindReaderPoints ?? 0}</span>
+          </div>
+          {byPoints.map((r) => {
+            const p = room.players.find((x) => x.id === r.playerId);
+            return (
+              <div key={r.playerId} className={`solo-result${r.isClosest ? ' closest' : ''}`}>
+                <span className="avatar">{p?.avatar}</span>
+                <span className="pname">
+                  {p?.displayName}
+                  {r.isClosest ? ' 🏅' : ''} ·{' '}
+                  {r.guess === null ? 'tahmin yok' : `${r.guess} ${RING_NAMES[r.ring]}`}
+                </span>
+                <span className="pts">+{r.points}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {me?.isHost ? (
+        <button className="btn" onClick={game.actions.nextRound}>
+          {round.roundNumber >= room.totalRounds ? 'SONUÇLARI GÖSTER 🏁' : 'SIRADAKİ TUR ▶️'}
+        </button>
+      ) : (
+        <div className="card waiting-pulse">
+          <span className="dot">🎉</span>
+          <div>Oda sahibi sıradaki turu başlatacak…</div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoomState; round: ClientRound }) {
   const me = useMe(game);
   const [myVote, setMyVote] = useState<string | null>(null);
@@ -735,6 +1022,46 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
 }
 
 // ---- game over ----
+
+function SoloGameOverScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
+  const me = useMe(game);
+  const sorted = [...room.players].sort((a, b) => b.score - a.score);
+  const isTie = sorted.length > 1 && sorted[0].score === sorted[1].score;
+
+  return (
+    <>
+      <Confetti count={140} />
+      <div className="card" style={{ textAlign: 'center' }}>
+        <h2>🏆 Oyun Bitti!</h2>
+        <p className="muted">
+          {isTie ? 'Berabere! 🤝' : `${sorted[0]?.avatar} ${sorted[0]?.displayName} kazandı!`}
+        </p>
+      </div>
+      <div className="final-standings">
+        {sorted.map((p, i) => (
+          <div key={p.id} className={`final-team${i === 0 && !isTie ? ' winner' : ''}`}>
+            <span>
+              {i === 0 && !isTie ? '👑 ' : `${i + 1}. `}
+              {p.avatar} {p.displayName}
+              {p.id === game.playerId ? ' (sen)' : ''}
+            </span>
+            <span className="pts">{p.score}</span>
+          </div>
+        ))}
+      </div>
+      {me?.isHost ? (
+        <button className="btn green" onClick={game.actions.playAgain}>
+          TEKRAR OYNA 🔄
+        </button>
+      ) : (
+        <div className="card waiting-pulse">
+          <span className="dot">🎈</span>
+          <div>Oda sahibi yeni oyun başlatabilir…</div>
+        </div>
+      )}
+    </>
+  );
+}
 
 function GameOverScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
   const me = useMe(game);

@@ -17,6 +17,7 @@ export const EVENTS = {
   SUBMIT_CLUE: 'submit_clue',
   MOVE_NEEDLE: 'move_needle',
   LOCK_NEEDLE: 'lock_needle',
+  SUBMIT_GUESS: 'submit_guess', // solo mode: each guesser locks their own personal guess
   SUBMIT_OPPOSING_GUESS: 'submit_opposing_guess',
   USE_JOKER_CARD: 'use_joker_card',
   SEND_CHAT_MESSAGE: 'send_chat_message',
@@ -84,6 +85,11 @@ export interface MoveNeedlePayload {
 
 export interface LockNeedlePayload {
   roomCode: string;
+}
+
+export interface SubmitGuessPayload {
+  roomCode: string;
+  position: number; // 0-100, this player's own guess (solo mode)
 }
 
 export interface SubmitOpposingGuessPayload {
@@ -168,6 +174,15 @@ export interface WheelSpinResultPayload {
   animationSeed: string;
 }
 
+/** Per-player breakdown shown on the reveal screen in solo mode. */
+export interface SoloPlayerResult {
+  playerId: string;
+  guess: number | null; // null if the player never locked a guess
+  ring: 'bullseye' | 'inner' | 'outer' | 'miss';
+  points: number; // what this player earned this round (already doubled if closest)
+  isClosest: boolean; // the closest guesser(s) get the 2× bonus
+}
+
 export interface RoundResultPayload {
   hiddenTarget: number;
   lockedNeedlePosition: number;
@@ -182,6 +197,9 @@ export interface RoundResultPayload {
   /** streak bonus points included in scoreAwarded, for the reveal UI */
   streakBonus: ScoreAward[];
   ringLabel: 'bullseye' | 'inner' | 'outer' | 'miss';
+  /** solo mode only: each guesser's result + the clue giver's earned points */
+  soloResults?: SoloPlayerResult[];
+  soloMindReaderPoints?: number;
 }
 
 export interface SpyVoteResultPayload {

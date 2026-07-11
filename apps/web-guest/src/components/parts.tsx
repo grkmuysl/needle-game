@@ -7,6 +7,7 @@ import {
   type ClientRoomState,
   type ClientRound,
   type JokerCardId,
+  type Player,
   type Team,
 } from '@needle/shared';
 
@@ -170,6 +171,28 @@ export function Scoreboard({ teams }: { teams: Team[] }) {
             {t.streak > 1 && <div className="streak">🔥 {t.streak} seri</div>}
           </div>
           <div className="pts">{t.score}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---- solo (free-for-all) scoreboard: players ranked by individual score ----
+
+export function PlayerScoreboard({ players, meId }: { players: Player[]; meId: string | null }) {
+  const ranked = [...players].sort((a, b) => b.score - a.score);
+  return (
+    <div className="player-scoreboard">
+      {ranked.map((p, i) => (
+        <div key={p.id} className={`player-score${p.id === meId ? ' me' : ''}`}>
+          <span className="rank">{i + 1}.</span>
+          <span className="avatar">{p.avatar}</span>
+          <span className="pname">
+            {p.displayName}
+            {p.id === meId && ' (sen)'}
+            {!p.connected && ' 💤'}
+          </span>
+          <span className="pts">{p.score}</span>
         </div>
       ))}
     </div>

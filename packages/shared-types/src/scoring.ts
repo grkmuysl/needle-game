@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS = {
   targetRangeMax: 90,
   teamAssignment: 'random',
   targetMode: 'auto',
+  gameMode: 'teams',
   categories: [] as string[],
 } as const;
 

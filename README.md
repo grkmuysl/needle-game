@@ -108,6 +108,14 @@ yeniden başlatılmadan soru ekleyip çıkarabilirsin.
 
 ## Oyun Kuralları (özet)
 
+- **Oyun Modu** (oda ayarı): **Takımlar** (klasik) veya **Herkes Tek**.
+  - **Herkes Tek:** takım yok. Her tur bir oyuncu kelimeyi verir ve gizli hedefi
+    kadranda kendisi yerleştirir; diğerleri kadranı görmeden kendi ibrelerini
+    kilitler. Herkes hedefe yakınlığına göre halka puanı alır (±2→4, ±6→2, ±12→1);
+    hedefe **en yakın** olan puanını **2×** kapar, kelimeyi veren de en iyi
+    tahmincinin halka puanı kadar (x) alır. Puanlar kişisel skor tablosunda birikir;
+    herkes bir kez kelimeyi verince en yüksek puanlı kazanır. Bu modda casus ve
+    joker devre dışıdır.
 - **Akıl Okuyucu** gizli hedefi görür ve tek kelimelik ipucu verir; ipucu gelene
   kadar diğer oyuncular kadranı görmez ("kelime seçiliyor" ekranı). İbreyi yalnızca
   **Akıl Okuyucu'nun takım arkadaşları** sürükleyip kilitler (takımda başka kimse

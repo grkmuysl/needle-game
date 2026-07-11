@@ -35,6 +35,7 @@ export interface GameClient {
     submitClue: (clueText: string, targetPosition?: number) => void;
     moveNeedle: (pos: number) => void;
     lockNeedle: () => void;
+    submitGuess: (position: number) => void;
     submitOpposingGuess: (side: 'left' | 'right') => void;
     submitSpyVote: (suspectId: string) => void;
     useJoker: (cardId: string) => void;
@@ -142,6 +143,7 @@ export function useGame(): GameClient {
         socketRef.current?.emit(EVENTS.MOVE_NEEDLE, { roomCode, newPosition: pos });
       },
       lockNeedle: () => socketRef.current?.emit(EVENTS.LOCK_NEEDLE, { roomCode }),
+      submitGuess: (position: number) => socketRef.current?.emit(EVENTS.SUBMIT_GUESS, { roomCode, position }),
       submitOpposingGuess: (side: 'left' | 'right') =>
         socketRef.current?.emit(EVENTS.SUBMIT_OPPOSING_GUESS, { roomCode, side }),
       submitSpyVote: (suspectId: string) =>

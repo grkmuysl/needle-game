@@ -18,6 +18,13 @@ export type TeamAssignmentMode = 'random' | 'manual';
  */
 export type TargetMode = 'auto' | 'manual';
 
+/**
+ * - 'teams': classic two-team Wavelength (shared needle, opposing bonus, spy, jokers)
+ * - 'solo': free-for-all — the clue giver places the target, everyone guesses on
+ *   their own dial, and each player scores individually (no teams).
+ */
+export type GameMode = 'teams' | 'solo';
+
 export interface RoomSettings {
   spyRoleEnabled: boolean; // toggle in room settings before game starts
   jokerCardsEnabled: boolean; // toggle in room settings before game starts
@@ -26,6 +33,7 @@ export interface RoomSettings {
   targetRangeMax: number; // default 90
   teamAssignment: TeamAssignmentMode; // default 'random'
   targetMode: TargetMode; // default 'auto'
+  gameMode: GameMode; // default 'teams'
   /** Question packs (categories) to draw from; empty = all packs. */
   categories: string[];
 }
@@ -37,6 +45,14 @@ export interface Player {
   teamId: string | null; // for team-based play
   connected: boolean;
   avatar: string; // emoji avatar picked at join time
+  /** individual running score — used in 'solo' game mode (teams hold the score otherwise) */
+  score: number;
+}
+
+/** One player's locked-in guess in solo mode (server-only until the reveal). */
+export interface PlayerGuess {
+  playerId: string;
+  position: number; // 0-100
 }
 
 export interface Team {
@@ -54,7 +70,10 @@ export interface JokerAssignment {
 }
 
 export interface ScoreAward {
-  teamId: string;
+  /** set in team mode */
+  teamId?: string;
+  /** set in solo mode */
+  playerId?: string;
   points: number;
 }
 
@@ -80,13 +99,24 @@ export interface Round {
   scoreAwarded: ScoreAward[];
   /** how many spy votes are in so far (who voted what stays server-side until the result) */
   spyVoteCount: number;
+  /**
+   * solo mode: each guesser's locked-in guess. SERVER-ONLY — positions must never
+   * reach other clients before the reveal (only who has locked is public).
+   */
+  guesses: PlayerGuess[];
   startedAt: number; // epoch ms of guessing-phase start, for timer decay calculations
   /** epoch ms when the guessing phase will force-lock (Freeze joker shortens it) */
   deadlineAt: number | null;
 }
 
-/** Sanitized round — what every client receives in room_state_update. */
-export type ClientRound = Omit<Round, 'hiddenTarget' | 'spyPlayerId'>;
+/**
+ * Sanitized round — what every client receives in room_state_update.
+ * `guesses` positions are stripped; only the ids of players who have locked
+ * (`lockedGuesserIds`) are exposed so clients can show progress.
+ */
+export type ClientRound = Omit<Round, 'hiddenTarget' | 'spyPlayerId' | 'guesses'> & {
+  lockedGuesserIds: string[];
+};
 
 export interface RoomState {
   roomCode: string; // e.g. "KZ7X"

@@ -17,6 +17,7 @@ import {
   type ClientRoomState,
   type ClientRound,
   type JokerCardId,
+  type Player,
   type Team,
 } from '@needle/shared';
 import { COLORS, RADIUS } from '../theme';
@@ -200,6 +201,28 @@ export function Scoreboard({ teams }: { teams: Team[] }) {
   );
 }
 
+// ---- solo (free-for-all) scoreboard ----
+
+export function PlayerScoreboard({ players, meId }: { players: Player[]; meId: string | null }) {
+  const ranked = [...players].sort((a, b) => b.score - a.score);
+  return (
+    <View style={{ gap: 6 }}>
+      {ranked.map((p, i) => (
+        <View key={p.id} style={[s.playerScore, p.id === meId && s.playerScoreMe]}>
+          <Text style={s.playerRank}>{i + 1}.</Text>
+          <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
+          <Text style={s.playerName}>
+            {p.displayName}
+            {p.id === meId ? ' (sen)' : ''}
+            {p.connected ? '' : ' 💤'}
+          </Text>
+          <Text style={s.playerPts}>{p.score}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 // ---- shared UI atoms ----
 
 export function Card({ children, style }: { children: React.ReactNode; style?: object }) {
@@ -314,4 +337,17 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  playerScore: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  playerScoreMe: { backgroundColor: 'rgba(255,210,63,0.22)', borderWidth: 1, borderColor: COLORS.accent },
+  playerRank: { color: '#fff', opacity: 0.7, fontWeight: '800', minWidth: 20 },
+  playerName: { flex: 1, color: '#fff', fontWeight: '700' },
+  playerPts: { color: COLORS.accent, fontWeight: '900', fontSize: 18 },
 });

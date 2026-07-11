@@ -219,6 +219,69 @@ async function main(): Promise<void> {
   );
   [ph, pg1, pg2].forEach((sk) => sk.disconnect());
 
+  console.log('\n— Solo (free-for-all) mode —');
+  {
+    const sHost = connect(url, { transports: ['websocket'] });
+    const sg1 = connect(url, { transports: ['websocket'] });
+    const sg2 = connect(url, { transports: ['websocket'] });
+    const sAll = [sHost, sg1, sg2];
+    const pid = new Map<Socket, string>();
+
+    const sCreatedP = once<{ roomCode: string; playerId: string }>(sHost, EVENTS.ROOM_CREATED);
+    sHost.emit(EVENTS.CREATE_ROOM, {
+      hostDisplayName: 'SoloHost',
+      settings: { ...DEFAULT_SETTINGS, gameMode: 'solo' },
+      avatar: '🦄',
+    });
+    const sCreated = await sCreatedP;
+    pid.set(sHost, sCreated.playerId);
+    for (const [g, nm] of [[sg1, 'SoloA'], [sg2, 'SoloB']] as const) {
+      const jp = once<{ playerId: string }>(g, EVENTS.ROOM_JOINED);
+      g.emit(EVENTS.JOIN_ROOM, { roomCode: sCreated.roomCode, displayName: nm, avatar: '🎲' });
+      pid.set(g, (await jp).playerId);
+    }
+
+    const sRoundP = once<{ mindReaderPlayerId: string }>(sHost, EVENTS.ROUND_STARTED);
+    sHost.emit(EVENTS.START_GAME, {});
+    const sRound = await sRoundP;
+    const clueGiver = sAll.find((sk) => pid.get(sk) === sRound.mindReaderPlayerId)!;
+    const guessers = sAll.filter((sk) => sk !== clueGiver);
+
+    await waitForStatus(sHost, 'clue_phase');
+    const soloResultP = once<RoundResultPayload>(sHost, EVENTS.ROUND_RESULT);
+    const revealStateP = waitForStatus(sHost, 'reveal_phase');
+    clueGiver.emit(EVENTS.SUBMIT_CLUE, { roomCode: sCreated.roomCode, clueText: 'test', targetPosition: 50 });
+    await waitForStatus(sHost, 'guessing_phase');
+
+    // first guesser locks a bullseye — verify positions stay private, only the id is exposed
+    const midP = waitForState(
+      sHost,
+      (rs) => rs.status === 'guessing_phase' && (rs.currentRound?.lockedGuesserIds.length ?? 0) === 1,
+    );
+    guessers[0].emit(EVENTS.SUBMIT_GUESS, { roomCode: sCreated.roomCode, position: 50 });
+    const mid = await midP;
+    assert(
+      mid.currentRound!.lockedGuesserIds[0] === pid.get(guessers[0]) && !('guesses' in (mid.currentRound as object)),
+      'solo: locked guesser id exposed, guess positions stripped',
+    );
+
+    guessers[1].emit(EVENTS.SUBMIT_GUESS, { roomCode: sCreated.roomCode, position: 60 });
+    const soloResult = await soloResultP;
+    const rA = soloResult.soloResults!.find((r) => r.playerId === pid.get(guessers[0]))!;
+    const rB = soloResult.soloResults!.find((r) => r.playerId === pid.get(guessers[1]))!;
+    assert(soloResult.hiddenTarget === 50, 'solo: clue giver placed the target (50)');
+    assert(soloResult.soloResults!.length === 2, 'solo: a result row per guesser');
+    assert(rA.ring === 'bullseye' && rA.isClosest && rA.points === 8, `solo: closest guesser doubled (bullseye 4→${rA.points})`);
+    assert(rB.ring === 'outer' && !rB.isClosest && rB.points === 1, `solo: farther guesser gets base ring (${rB.points})`);
+    assert(soloResult.soloMindReaderPoints === 4, `solo: clue giver earns the best ring value (${soloResult.soloMindReaderPoints})`);
+
+    const reveal = await revealStateP;
+    const scoreOf = (sk: Socket) => reveal.players.find((pl) => pl.id === pid.get(sk))!.score;
+    assert(scoreOf(guessers[0]) === 8 && scoreOf(clueGiver) === 4, 'solo: individual scores updated on players');
+
+    sAll.forEach((sk) => sk.disconnect());
+  }
+
   console.log('\n— Room creation & joining —');
   const createdP = once<{ roomCode: string; playerId: string; roomState: ClientRoomState }>(host.socket, EVENTS.ROOM_CREATED);
   host.socket.emit(EVENTS.CREATE_ROOM, { hostDisplayName: 'Host', settings: { ...DEFAULT_SETTINGS }, avatar: '🦄' });

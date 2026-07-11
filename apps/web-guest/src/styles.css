@@ -115,6 +115,29 @@ body {
 }
 .pack-chips button.active { background: var(--ink); color: #fff; }
 
+/* ---- solo (free-for-all) mode ---- */
+.lobby-players { display: flex; flex-wrap: wrap; gap: 8px; }
+.player-scoreboard { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+.player-score {
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 8px 12px; color: #fff; font-weight: 700;
+}
+.player-score.me { background: rgba(255, 210, 63, 0.22); box-shadow: inset 0 0 0 1px var(--accent); }
+.player-score .rank { opacity: 0.7; min-width: 20px; }
+.player-score .avatar { font-size: 18px; }
+.player-score .pname { flex: 1; }
+.player-score .pts { font-weight: 900; font-size: 18px; color: var(--accent); }
+.solo-results { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.solo-result {
+  display: flex; align-items: center; gap: 8px;
+  background: #f3f0fc; border-radius: 12px; padding: 8px 12px; color: var(--ink); font-weight: 700;
+}
+.solo-result.closest { background: #fff3cf; }
+.solo-result.mr { background: #e7f6ff; }
+.solo-result .avatar { font-size: 18px; }
+.solo-result .pname { flex: 1; font-size: 13px; }
+.solo-result .pts { font-weight: 900; color: var(--warm); }
+
 .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
 .tabs button {
   flex: 1; padding: 10px; border-radius: 12px; border: none; font-weight: 800; cursor: pointer;
