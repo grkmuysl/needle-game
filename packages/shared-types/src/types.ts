@@ -139,7 +139,7 @@ export interface ClientRoomState extends Omit<RoomState, 'currentRound' | 'round
   roundHistory: ClientRound[];
 }
 
-export type JokerCardId = 'double_clue' | 'freeze' | 'double_or_nothing' | 'spy_panic';
+export type JokerCardId = 'double_clue' | 'freeze' | 'double_or_nothing';
 
 export interface JokerCardDef {
   id: JokerCardId;

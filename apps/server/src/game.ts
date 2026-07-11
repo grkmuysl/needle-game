@@ -987,7 +987,7 @@ export class GameServer {
 
     const mindReader = room.state.players.find((p) => p.id === round.mindReaderPlayerId)!;
     const isMindReaderTeam = player.teamId === mindReader.teamId;
-    const cardDef = { double_clue: 'Çift İpucu', freeze: 'Dondur', double_or_nothing: 'Ya Hep Ya Hiç', spy_panic: 'Casus Paniği' }[assignment.cardId];
+    const cardDef = { double_clue: 'Çift İpucu', freeze: 'Dondur', double_or_nothing: 'Ya Hep Ya Hiç' }[assignment.cardId];
 
     switch (assignment.cardId) {
       case 'double_clue':
@@ -996,10 +996,6 @@ export class GameServer {
         break;
       case 'double_or_nothing':
         if (!isMindReaderTeam) return this.error(socket, 'wrong_team', 'Ya Hep Ya Hiç sadece Akıl Okuyucu’nun takımı için.');
-        break;
-      case 'spy_panic':
-        if (!isMindReaderTeam) return this.error(socket, 'wrong_team', 'Casus Paniği sadece Akıl Okuyucu’nun takımı için.');
-        round.spyPlayerIds = []; // neutralized — no spy vote, reveal shows no spy
         break;
       case 'freeze': {
         if (isMindReaderTeam) return this.error(socket, 'wrong_team', 'Dondur sadece rakip takım için.');

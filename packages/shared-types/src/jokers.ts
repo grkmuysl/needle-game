@@ -19,12 +19,6 @@ export const JOKER_CARDS: Record<JokerCardId, JokerCardDef> = {
     emoji: '🎲',
     description: 'Hedefi tuttururanız puanlar iki katına çıkar, ıskalarsanız sıfır.',
   },
-  spy_panic: {
-    id: 'spy_panic',
-    name: 'Casus Paniği',
-    emoji: '🚨',
-    description: 'Bu tur casus etkisiz hale gelir — kimse sabotaj yapamaz.',
-  },
 };
 
 export const JOKER_CARD_IDS = Object.keys(JOKER_CARDS) as JokerCardId[];

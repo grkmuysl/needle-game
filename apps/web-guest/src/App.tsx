@@ -1066,7 +1066,7 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
               </div>
             </div>
           ) : (
-            <>🚨 Bu tur casus yoktu (Casus Paniği oynandı).</>
+            <>🚨 Bu turda casus çıkmadı.</>
           )}
         </div>
       )}

@@ -1114,7 +1114,7 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
               </Text>
             </>
           ) : (
-            <Text style={{ color: '#fff', fontWeight: '800' }}>🚨 Bu tur casus yoktu (Casus Paniği oynandı).</Text>
+            <Text style={{ color: '#fff', fontWeight: '800' }}>🚨 Bu turda casus çıkmadı.</Text>
           )}
         </Card>
       )}

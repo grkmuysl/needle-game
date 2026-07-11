@@ -133,9 +133,9 @@ yeniden başlatılmadan soru ekleyip çıkarabilirsin.
 - Sürenin %75'i geçince maksimum puan İç Halka değerine düşer (zaman baskısı).
 - Tahminciler arasında gizli bir **Casus** olabilir (ayarlardan açılıp kapanır).
 - Tur başında takımlar **joker çarkından** kart kazanır: Çift İpucu, Dondur,
-  Ya Hep Ya Hiç, Casus Paniği (ayarlardan açılıp kapanır; anlamları lobideki
-  "Jokerler ne işe yarar?" modalında yazar). **Ya Hep Ya Hiç** yalnızca Akıl
-  Okuyucu'nun takımına dağıtılır (puanı yalnızca o takım kazanır).
+  Ya Hep Ya Hiç (ayarlardan açılıp kapanır; anlamları lobideki "Jokerler ne işe
+  yarar?" modalında yazar). **Ya Hep Ya Hiç** yalnızca Akıl Okuyucu'nun takımına
+  dağıtılır (puanı yalnızca o takım kazanır).
 - Turlar arası **round_intro** ekranında geri sayım gösterilir (kaç saniye sonra
   başlayacağı bellidir).
 - **Odadan çıkış:** herkes lobiden/oyun sonundan odadan çıkabilir; **oda sahibi
