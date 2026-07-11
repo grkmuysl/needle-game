@@ -79,7 +79,7 @@ export interface ScoreAward {
 
 /**
  * Full round state — ONLY lives on the server.
- * `hiddenTarget` and `spyPlayerId` must never be sent to clients
+ * `hiddenTarget` and `spyPlayerIds` must never be sent to clients
  * except through the private events / the final round_result reveal.
  */
 export interface Round {
@@ -88,8 +88,11 @@ export interface Round {
   conceptRightLabel: string; // e.g. "En İyi İcat"
   hiddenTarget: number; // 0-100, NEVER sent to non-mind-reader clients
   mindReaderPlayerId: string;
-  spyPlayerId: string | null; // null if spy disabled this round
+  /** one spy per team (chosen among that team's non-Mind-Reader members); empty if spy disabled */
+  spyPlayerIds: string[];
   clueText: string | null;
+  /** epoch ms when the round_intro countdown ends and the clue phase begins */
+  introDeadlineAt: number | null;
   /** Double Clue joker raises this to 2 */
   maxClues: number;
   needlePosition: number | null; // shared live value, updated during guessing_phase
@@ -114,7 +117,7 @@ export interface Round {
  * `guesses` positions are stripped; only the ids of players who have locked
  * (`lockedGuesserIds`) are exposed so clients can show progress.
  */
-export type ClientRound = Omit<Round, 'hiddenTarget' | 'spyPlayerId' | 'guesses'> & {
+export type ClientRound = Omit<Round, 'hiddenTarget' | 'spyPlayerIds' | 'guesses'> & {
   lockedGuesserIds: string[];
 };
 

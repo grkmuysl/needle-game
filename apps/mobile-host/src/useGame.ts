@@ -28,6 +28,7 @@ export interface GameClient {
   actions: {
     createRoom: (name: string, settings?: Partial<RoomSettings>, avatar?: string) => void;
     joinRoom: (roomCode: string, name: string, avatar?: string) => void;
+    leaveRoom: () => void;
     updateSettings: (settings: Partial<RoomSettings>) => void;
     skipRound: () => void;
     switchTeam: (teamId: string) => void;
@@ -88,6 +89,13 @@ export function useGame(): GameClient {
         setNeedle(roomState.currentRound.needlePosition);
       }
     });
+    socket.on(EVENTS.ROOM_CLOSED, ({ reason }: { reason: string }) => {
+      sessionRef.current = null;
+      setRoom(null);
+      setPlayerId(null);
+      setError(reason);
+      setTimeout(() => setError(null), 4000);
+    });
     socket.on(EVENTS.ROUND_STARTED, () => {
       setHiddenTarget(null);
       setMyRole(null);
@@ -131,6 +139,12 @@ export function useGame(): GameClient {
         }),
       joinRoom: (code: string, name: string, avatar?: string) =>
         socketRef.current?.emit(EVENTS.JOIN_ROOM, { roomCode: code, displayName: name, avatar }),
+      leaveRoom: () => {
+        socketRef.current?.emit(EVENTS.LEAVE_ROOM, { roomCode });
+        sessionRef.current = null;
+        setRoom(null);
+        setPlayerId(null);
+      },
       updateSettings: (settings: Partial<RoomSettings>) =>
         socketRef.current?.emit(EVENTS.UPDATE_SETTINGS, { roomCode, settings }),
       skipRound: () => socketRef.current?.emit(EVENTS.SKIP_ROUND, { roomCode }),

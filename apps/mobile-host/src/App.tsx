@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Modal,
   Platform,
   SafeAreaView,
   ScrollView,
@@ -16,6 +17,8 @@ import {
   AVATARS,
   DEFAULT_SETTINGS,
   GAME_LIMITS,
+  JOKER_CARDS,
+  JOKER_CARD_IDS,
   type ClientRoomState,
   type ClientRound,
   type Player,
@@ -100,6 +103,37 @@ function useMe(game: GameClient): Player | null {
   return useMemo(
     () => game.room?.players.find((p) => p.id === game.playerId) ?? null,
     [game.room, game.playerId],
+  );
+}
+
+function JokerInfoButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <TouchableOpacity onPress={() => setOpen(true)}>
+        <Text style={s.jokerInfoLink}>ℹ️ Jokerler ne işe yarar?</Text>
+      </TouchableOpacity>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <View style={s.modalBackdrop}>
+          <View style={s.modalCard}>
+            <Text style={s.h2}>🎰 Joker Kartları</Text>
+            {JOKER_CARD_IDS.map((id) => {
+              const c = JOKER_CARDS[id];
+              return (
+                <View key={id} style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start', marginBottom: 10 }}>
+                  <Text style={{ fontSize: 28 }}>{c.emoji}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontWeight: '900', color: COLORS.ink }}>{c.name}</Text>
+                    <Text style={s.muted}>{c.description}</Text>
+                  </View>
+                </View>
+              );
+            })}
+            <BigButton label="Kapat" onPress={() => setOpen(false)} />
+          </View>
+        </View>
+      </Modal>
+    </>
   );
 }
 
@@ -390,6 +424,12 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
           <View style={s.toggleRow}>
             <View style={{ flex: 1 }}>
               <Text style={s.toggleLabel}>🕵️ Casus Rolü</Text>
+              <Text style={s.muted}>
+                Her takımın kendi casusu olur.
+                {room.settings.spyRoleEnabled && room.players.length < GAME_LIMITS.spyMinPlayers
+                  ? ` En az ${GAME_LIMITS.spyMinPlayers} oyuncu gerekli!`
+                  : ''}
+              </Text>
             </View>
             <Switch
               value={room.settings.spyRoleEnabled}
@@ -402,6 +442,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
           <View style={s.toggleRow}>
             <View style={{ flex: 1 }}>
               <Text style={s.toggleLabel}>🎰 Joker Kartları</Text>
+              <JokerInfoButton />
             </View>
             <Switch
               value={room.settings.jokerCardsEnabled}
@@ -508,11 +549,27 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
           onPress={game.actions.startGame}
         />
       )}
+      <TouchableOpacity style={s.skipBtn} onPress={game.actions.leaveRoom}>
+        <Text style={{ color: '#fff', fontWeight: '800' }}>
+          {me?.isHost ? '🚪 Odayı Kapat ve Çık' : '🚪 Odadan Çık'}
+        </Text>
+      </TouchableOpacity>
     </>
   );
 }
 
 // ---- round intro ----
+
+function IntroCountdown({ deadlineAt }: { deadlineAt: number | null }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  if (!deadlineAt) return null;
+  const secs = Math.max(0, Math.ceil((deadlineAt - now) / 1000));
+  return <Text style={s.introCountdown}>⏳ {secs} saniye sonra başlıyor…</Text>;
+}
 
 function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
   const round = room.currentRound!;
@@ -529,6 +586,7 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
         <Text style={s.muted}>
           {solo ? 'Kelimeyi veren' : 'Akıl Okuyucu'}: {mindReader?.avatar} {mindReader?.displayName}
         </Text>
+        <IntroCountdown deadlineAt={round.introDeadlineAt} />
       </Card>
       {isMindReader ? (
         <Card style={{ alignItems: 'center', backgroundColor: '#fdf0d5' }}>
@@ -792,6 +850,9 @@ function SoloGameOverScreen({ game, room }: { game: GameClient; room: ClientRoom
         </View>
       ))}
       {me?.isHost && <BigButton label="TEKRAR OYNA 🔄" color={COLORS.green} onPress={game.actions.playAgain} />}
+      <TouchableOpacity style={s.skipBtn} onPress={game.actions.leaveRoom}>
+        <Text style={{ color: '#fff', fontWeight: '800' }}>🚪 Odayı Kapat ve Çık</Text>
+      </TouchableOpacity>
     </>
   );
 }
@@ -908,7 +969,10 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
       )}
 
       {room.settings.jokerCardsEnabled && !locked && (
-        <JokerBadge room={room} myTeamId={me?.teamId ?? null} onUse={game.actions.useJoker} />
+        <View style={{ gap: 6, alignItems: 'center' }}>
+          <JokerBadge room={room} myTeamId={me?.teamId ?? null} onUse={game.actions.useJoker} />
+          <JokerInfoButton />
+        </View>
       )}
 
       {locked ? (
@@ -959,13 +1023,14 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
   if (!result) return null;
 
   const voteResult = game.spyVoteResult;
-  const spyId = voteResult?.spyPlayerId ?? result.spyPlayerId;
-  const spy = spyId ? room.players.find((p) => p.id === spyId) : null;
   const voting = room.status === 'spy_vote';
   const connectedCount = room.players.filter((p) => p.connected).length;
   const correctVoters = voteResult
     ? room.players.filter((p) => voteResult.correctVoterIds.includes(p.id))
     : [];
+  const spySuspects = room.players.filter(
+    (p) => p.teamId === me?.teamId && p.id !== game.playerId && p.id !== round.mindReaderPlayerId,
+  );
   const mindReader = room.players.find((p) => p.id === round.mindReaderPlayerId);
   const mrTeam = room.teams.find((t) => t.id === mindReader?.teamId);
   const mrAward = result.scoreAwarded.find((a) => a.teamId === mrTeam?.id);
@@ -1002,44 +1067,54 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
       </Card>
       {voting && (
         <Card>
-          <Text style={s.h2}>🕵️ Casus Kimdi?</Text>
+          <Text style={s.h2}>🕵️ Takımının Casusu Kim?</Text>
           <Text style={[s.muted, { marginBottom: 10 }]}>
-            Doğru bilenin takımı +1 puan kazanır · {round.spyVoteCount}/{connectedCount} oy kullanıldı
+            Kendi takımındaki casusu bul — doğru bilen +1 kazandırır · {round.spyVoteCount}/{connectedCount} oy kullanıldı
           </Text>
           {myVote ? (
             <Text style={[s.muted, { textAlign: 'center' }]}>🗳️ Oyunu kullandın — diğer oyuncular bekleniyor…</Text>
+          ) : spySuspects.length === 0 ? (
+            <Text style={[s.muted, { textAlign: 'center' }]}>Takımında oy verebileceğin başka oyuncu yok.</Text>
           ) : (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {room.players
-                .filter((p) => p.id !== game.playerId)
-                .map((p) => (
-                  <TouchableOpacity
-                    key={p.id}
-                    style={s.voteOption}
-                    onPress={() => {
-                      setMyVote(p.id);
-                      game.actions.submitSpyVote(p.id);
-                    }}
-                  >
-                    <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
-                    <Text style={{ fontWeight: '800', color: COLORS.ink }}>{p.displayName}</Text>
-                  </TouchableOpacity>
-                ))}
+              {spySuspects.map((p) => (
+                <TouchableOpacity
+                  key={p.id}
+                  style={s.voteOption}
+                  onPress={() => {
+                    setMyVote(p.id);
+                    game.actions.submitSpyVote(p.id);
+                  }}
+                >
+                  <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
+                  <Text style={{ fontWeight: '800', color: COLORS.ink }}>{p.displayName}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
           )}
         </Card>
       )}
       {!voting && room.settings.spyRoleEnabled && (
         <Card style={{ backgroundColor: COLORS.ink, alignItems: 'center' }}>
-          <Text style={{ color: '#fff', fontWeight: '800' }}>
-            {spy ? `🕵️ Casus ${spy.avatar} ${spy.displayName} idi!` : '🚨 Bu tur casus yoktu (Casus Paniği oynandı).'}
-          </Text>
-          {spy && voteResult && (
-            <Text style={{ color: '#cfc4f4', fontSize: 13, marginTop: 6, textAlign: 'center' }}>
-              {correctVoters.length > 0
-                ? `✅ Doğru bilenler: ${correctVoters.map((p) => p.displayName).join(', ')} (takımlarına +1)`
-                : '❌ Kimse casusu bilemedi!'}
-            </Text>
+          {voteResult && voteResult.spies.length > 0 ? (
+            <>
+              {voteResult.spies.map((sp) => {
+                const player = room.players.find((p) => p.id === sp.spyPlayerId);
+                const team = room.teams.find((t) => t.id === sp.teamId);
+                return (
+                  <Text key={sp.teamId} style={{ color: '#fff', fontWeight: '800' }}>
+                    🕵️ {team?.name} casusu: {player?.avatar} {player?.displayName} idi!
+                  </Text>
+                );
+              })}
+              <Text style={{ color: '#cfc4f4', fontSize: 13, marginTop: 6, textAlign: 'center' }}>
+                {correctVoters.length > 0
+                  ? `✅ Doğru bilenler: ${correctVoters.map((p) => p.displayName).join(', ')} (takımlarına +1)`
+                  : '❌ Kimse kendi casusunu bilemedi!'}
+              </Text>
+            </>
+          ) : (
+            <Text style={{ color: '#fff', fontWeight: '800' }}>🚨 Bu tur casus yoktu (Casus Paniği oynandı).</Text>
           )}
         </Card>
       )}
@@ -1083,6 +1158,9 @@ function GameOverScreen({ game, room }: { game: GameClient; room: ClientRoomStat
         </View>
       ))}
       {me?.isHost && <BigButton label="TEKRAR OYNA 🔄" color={COLORS.green} onPress={game.actions.playAgain} />}
+      <TouchableOpacity style={s.skipBtn} onPress={game.actions.leaveRoom}>
+        <Text style={{ color: '#fff', fontWeight: '800' }}>🚪 Odayı Kapat ve Çık</Text>
+      </TouchableOpacity>
     </>
   );
 }
@@ -1230,6 +1308,16 @@ const s = StyleSheet.create({
   },
   soloName: { flex: 1, color: COLORS.ink, fontWeight: '700', fontSize: 13 },
   soloPts: { color: COLORS.warm, fontWeight: '900', fontSize: 16 },
+  introCountdown: { marginTop: 8, color: COLORS.accent, fontWeight: '900', fontSize: 15 },
+  jokerInfoLink: { color: COLORS.cool2, fontWeight: '800', fontSize: 12, textDecorationLine: 'underline', marginTop: 4 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(20,8,60,0.62)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: { backgroundColor: '#fff', borderRadius: 18, padding: 20, width: '100%', maxWidth: 420 },
   finalTeam: {
     borderRadius: 14,
     padding: 16,

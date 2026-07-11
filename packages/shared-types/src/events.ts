@@ -12,6 +12,7 @@ export const EVENTS = {
   CREATE_ROOM: 'create_room',
   JOIN_ROOM: 'join_room',
   REJOIN_ROOM: 'rejoin_room', // reclaim an existing player after a socket drop
+  LEAVE_ROOM: 'leave_room', // explicit exit; if the host leaves, the room closes for everyone
 
   START_GAME: 'start_game',
   SUBMIT_CLUE: 'submit_clue',
@@ -31,6 +32,7 @@ export const EVENTS = {
   // Server → Client
   ROOM_CREATED: 'room_created',
   ROOM_JOINED: 'room_joined',
+  ROOM_CLOSED: 'room_closed', // the host left — everyone is returned to the start screen
   ROOM_STATE_UPDATE: 'room_state_update',
   ROUND_STARTED: 'round_started',
   YOUR_HIDDEN_TARGET: 'your_hidden_target', // private: Mind Reader only
@@ -68,6 +70,10 @@ export interface RejoinRoomPayload {
 }
 
 export interface StartGamePayload {
+  roomCode: string;
+}
+
+export interface LeaveRoomPayload {
   roomCode: string;
 }
 
@@ -187,9 +193,7 @@ export interface RoundResultPayload {
   hiddenTarget: number;
   lockedNeedlePosition: number;
   scoreAwarded: ScoreAward[];
-  /** null while a spy vote is pending — the identity arrives in spy_vote_result */
-  spyPlayerId: string | null;
-  /** true when the room moves to the spy_vote phase before the spy is revealed */
+  /** true when the room moves to the spy_vote phase before the spies are revealed */
   spyVotePending: boolean;
   opposingGuessCorrect: boolean | null;
   /** true if the time-pressure decay capped the max score this round */
@@ -202,8 +206,15 @@ export interface RoundResultPayload {
   soloMindReaderPoints?: number;
 }
 
-export interface SpyVoteResultPayload {
+/** one spy per team (each team votes only on its own members) */
+export interface TeamSpy {
+  teamId: string;
   spyPlayerId: string;
+}
+
+export interface SpyVoteResultPayload {
+  /** each team's revealed spy */
+  spies: TeamSpy[];
   votes: { voterId: string; suspectId: string }[];
   correctVoterIds: string[];
   /** +1 team point per correct voter, already applied to team scores */
@@ -215,6 +226,10 @@ export interface ChatMessageReceivedPayload {
   displayName: string;
   message: string;
   timestamp: number;
+}
+
+export interface RoomClosedPayload {
+  reason: string;
 }
 
 export interface ErrorPayload {

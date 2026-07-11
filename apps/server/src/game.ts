@@ -17,6 +17,7 @@ import {
   type CreateRoomPayload,
   type JoinRoomPayload,
   type JokerCardId,
+  type LeaveRoomPayload,
   type Player,
   type RejoinRoomPayload,
   type RoomSettings,
@@ -28,6 +29,7 @@ import {
   type SkipRoundPayload,
   type SoloPlayerResult,
   type SpyVoteResultPayload,
+  type TeamSpy,
   type SubmitCluePayload,
   type SubmitGuessPayload,
   type SubmitSpyVotePayload,
@@ -71,13 +73,13 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 /**
- * Security boundary (§6): strip hiddenTarget and spyPlayerId from everything
+ * Security boundary (§6): strip hiddenTarget and spyPlayerIds from everything
  * that goes over the wire. They only ever travel via the private
  * your_hidden_target / your_role events and the post-lock round_result reveal.
  */
 function sanitizeRound(round: Round | null): ClientRound | null {
   if (!round) return null;
-  const { hiddenTarget: _t, spyPlayerId: _s, guesses, ...safe } = round;
+  const { hiddenTarget: _t, spyPlayerIds: _s, guesses, ...safe } = round;
   // expose only WHO has locked a solo guess, never the positions (pre-reveal privacy)
   return { ...safe, lockedGuesserIds: guesses.map((g) => g.playerId) };
 }
@@ -99,6 +101,7 @@ export class GameServer {
     socket.on(EVENTS.CREATE_ROOM, (p: CreateRoomPayload) => this.guard(socket, () => this.createRoom(socket, p)));
     socket.on(EVENTS.JOIN_ROOM, (p: JoinRoomPayload) => this.guard(socket, () => this.joinRoom(socket, p)));
     socket.on(EVENTS.REJOIN_ROOM, (p: RejoinRoomPayload) => this.guard(socket, () => this.rejoinRoom(socket, p)));
+    socket.on(EVENTS.LEAVE_ROOM, (_p: LeaveRoomPayload) => this.guard(socket, () => this.leaveRoom(socket)));
     socket.on(EVENTS.START_GAME, () => this.guard(socket, () => this.startGame(socket)));
     socket.on(EVENTS.SUBMIT_CLUE, (p: SubmitCluePayload) => this.guard(socket, () => this.submitClue(socket, p)));
     socket.on(EVENTS.MOVE_NEEDLE, (p: MoveNeedlePayload) => this.guard(socket, () => this.moveNeedle(socket, p)));
@@ -335,7 +338,7 @@ export class GameServer {
           socket.emit(EVENTS.YOUR_HIDDEN_TARGET, { hiddenTarget: round.hiddenTarget });
         }
       } else {
-        socket.emit(EVENTS.YOUR_ROLE, { role: player.id === round.spyPlayerId ? 'spy' : 'player' });
+        socket.emit(EVENTS.YOUR_ROLE, { role: round.spyPlayerIds.includes(player.id) ? 'spy' : 'player' });
       }
     }
     this.broadcastState(room);
@@ -349,6 +352,17 @@ export class GameServer {
     if (room.state.status !== 'lobby') return this.error(socket, 'bad_phase', 'Oyun zaten başladı.');
     if (room.state.players.length < GAME_LIMITS.minPlayers)
       return this.error(socket, 'not_enough_players', `En az ${GAME_LIMITS.minPlayers} oyuncu gerekli.`);
+    // per-team spy needs enough players for each team to have a spy + a real vote
+    if (
+      room.state.settings.gameMode === 'teams' &&
+      room.state.settings.spyRoleEnabled &&
+      room.state.players.length < GAME_LIMITS.spyMinPlayers
+    )
+      return this.error(
+        socket,
+        'spy_needs_players',
+        `Casus rolü için en az ${GAME_LIMITS.spyMinPlayers} oyuncu gerekli (ya da casusu kapat).`,
+      );
     // team mode needs both sides populated; solo mode has no teams so this check is skipped
     if (room.state.settings.gameMode === 'teams') {
       const emptyTeam = room.state.teams.find((t) => !room.state.players.some((p) => p.teamId === t.id));
@@ -373,10 +387,15 @@ export class GameServer {
     const solo = room.state.settings.gameMode === 'solo';
     const mindReaderPlayerId = room.mindReaderOrder[(roundNumber - 1) % room.mindReaderOrder.length];
     const guessers = room.state.players.filter((p) => p.id !== mindReaderPlayerId);
-    // solo mode has no teams, so no spy and no joker cards (both are team mechanics)
-    const spyPlayerId = room.state.settings.spyRoleEnabled && !solo
-      ? guessers[randomInt(guessers.length)].id
-      : null;
+    // solo mode has no teams, so no spy and no joker cards (both are team mechanics).
+    // Otherwise each team gets its own spy, chosen among that team's non-Mind-Reader members.
+    const spyPlayerIds: string[] = [];
+    if (room.state.settings.spyRoleEnabled && !solo) {
+      for (const team of room.state.teams) {
+        const candidates = guessers.filter((p) => p.teamId === team.id);
+        if (candidates.length > 0) spyPlayerIds.push(candidates[randomInt(candidates.length)].id);
+      }
+    }
 
     const round: Round = {
       roundNumber,
@@ -384,8 +403,9 @@ export class GameServer {
       conceptRightLabel: concept.right,
       hiddenTarget,
       mindReaderPlayerId,
-      spyPlayerId,
+      spyPlayerIds,
       clueText: null,
+      introDeadlineAt: Date.now() + INTRO_MS,
       maxClues: 1,
       needlePosition: 50,
       lockedNeedlePosition: null,
@@ -399,12 +419,17 @@ export class GameServer {
     };
     room.spyVotes.clear();
 
-    // Joker wheel: server picks the result now, clients replay the same seeded spin (§2.6)
+    // Joker wheel: server picks the result now, clients replay the same seeded spin (§2.6).
+    // "Ya Hep Ya Hiç" (double_or_nothing) only matters for the scoring team, so keep it out
+    // of the opposing team's pool — they'd never be able to use it.
     if (room.state.settings.jokerCardsEnabled && !solo) {
+      const mrTeamId = room.state.players.find((p) => p.id === mindReaderPlayerId)?.teamId;
       for (const team of room.state.teams) {
         const members = room.state.players.filter((p) => p.teamId === team.id);
         if (members.length === 0) continue;
-        const cardId: JokerCardId = JOKER_CARD_IDS[randomInt(JOKER_CARD_IDS.length)];
+        const pool =
+          team.id === mrTeamId ? JOKER_CARD_IDS : JOKER_CARD_IDS.filter((c) => c !== 'double_or_nothing');
+        const cardId: JokerCardId = pool[randomInt(pool.length)];
         round.activeJokerCards.push({ teamId: team.id, cardId, used: false });
         const animationSeed = randomBytes(8).toString('hex');
         for (const member of members) {
@@ -432,7 +457,7 @@ export class GameServer {
     }
     for (const guesser of guessers) {
       this.socketOf(room, guesser.id)?.emit(EVENTS.YOUR_ROLE, {
-        role: guesser.id === spyPlayerId ? 'spy' : 'player',
+        role: spyPlayerIds.includes(guesser.id) ? 'spy' : 'player',
       });
     }
 
@@ -679,15 +704,14 @@ export class GameServer {
       team.score += award.points;
     }
 
-    // spy rounds: show the score but hold the identity back for the vote (§2.5+)
-    const votePending = round.spyPlayerId !== null;
+    // spy rounds: show the score but hold the identities back for the vote (§2.5+)
+    const votePending = round.spyPlayerIds.length > 0;
     room.state.status = votePending ? 'spy_vote' : 'reveal_phase';
 
     const result: RoundResultPayload = {
       hiddenTarget: round.hiddenTarget,
       lockedNeedlePosition: locked,
       scoreAwarded: awards,
-      spyPlayerId: votePending ? null : round.spyPlayerId,
       spyVotePending: votePending,
       opposingGuessCorrect,
       timeDecayApplied: score.timeDecayApplied,
@@ -755,7 +779,6 @@ export class GameServer {
       hiddenTarget: target,
       lockedNeedlePosition: closest ? closest.position : target,
       scoreAwarded: awards,
-      spyPlayerId: null,
       spyVotePending: false,
       opposingGuessCorrect: null,
       timeDecayApplied: false,
@@ -780,6 +803,11 @@ export class GameServer {
     const suspect = room.state.players.find((p) => p.id === payload?.suspectId);
     if (!suspect) return this.error(socket, 'no_such_player', 'Böyle bir oyuncu yok.');
     if (suspect.id === voter.id) return this.error(socket, 'self_vote', 'Kendine oy veremezsin.');
+    // each team hunts its own spy — you can only accuse a teammate
+    if (suspect.teamId !== voter.teamId)
+      return this.error(socket, 'wrong_team', 'Sadece kendi takımından birine oy verebilirsin.');
+    if (suspect.id === round.mindReaderPlayerId)
+      return this.error(socket, 'not_a_suspect', 'Akıl Okuyucu casus olamaz.');
 
     room.spyVotes.set(voter.id, suspect.id);
     round.spyVoteCount = room.spyVotes.size;
@@ -792,13 +820,23 @@ export class GameServer {
     }
   }
 
-  /** Tally the spy vote: every correct voter earns +1 for their team, then reveal. */
+  /** Tally the per-team spy vote: a voter is right if they named their own team's spy. */
   private resolveSpyVote(room: ServerRoom, round: Round): void {
     this.clearPhaseTimer(room);
-    const spyPlayerId = round.spyPlayerId!;
+
+    const spies: TeamSpy[] = round.spyPlayerIds.map((pid) => ({
+      teamId: room.state.players.find((p) => p.id === pid)?.teamId ?? '',
+      spyPlayerId: pid,
+    }));
+    const spyByTeam = new Map(spies.map((s) => [s.teamId, s.spyPlayerId]));
 
     const votes = Array.from(room.spyVotes, ([voterId, suspectId]) => ({ voterId, suspectId }));
-    const correctVoterIds = votes.filter((v) => v.suspectId === spyPlayerId).map((v) => v.voterId);
+    const correctVoterIds = votes
+      .filter((v) => {
+        const voterTeam = room.state.players.find((p) => p.id === v.voterId)?.teamId;
+        return voterTeam != null && spyByTeam.get(voterTeam) === v.suspectId;
+      })
+      .map((v) => v.voterId);
 
     const awardByTeam = new Map<string, number>();
     for (const voterId of correctVoterIds) {
@@ -813,7 +851,7 @@ export class GameServer {
     round.scoreAwarded = [...round.scoreAwarded, ...awards];
 
     room.state.status = 'reveal_phase';
-    const result: SpyVoteResultPayload = { spyPlayerId, votes, correctVoterIds, awards };
+    const result: SpyVoteResultPayload = { spies, votes, correctVoterIds, awards };
     this.io.to(room.state.roomCode).emit(EVENTS.SPY_VOTE_RESULT, result);
     this.broadcastState(room);
   }
@@ -961,7 +999,7 @@ export class GameServer {
         break;
       case 'spy_panic':
         if (!isMindReaderTeam) return this.error(socket, 'wrong_team', 'Casus Paniği sadece Akıl Okuyucu’nun takımı için.');
-        round.spyPlayerId = null; // neutralized — reveal will show no spy
+        round.spyPlayerIds = []; // neutralized — no spy vote, reveal shows no spy
         break;
       case 'freeze': {
         if (isMindReaderTeam) return this.error(socket, 'wrong_team', 'Dondur sadece rakip takım için.');
@@ -994,6 +1032,38 @@ export class GameServer {
   }
 
   // ---- disconnect handling ----
+
+  /** Explicit exit. The host leaving closes the room for everyone; a guest just frees their seat. */
+  private leaveRoom(socket: Socket): void {
+    const room = this.roomOf(socket);
+    if (!room) return;
+    const player = this.playerOf(socket, room);
+    if (!player) return;
+
+    if (player.isHost) {
+      this.clearPhaseTimer(room);
+      if (room.cleanupTimer) {
+        clearTimeout(room.cleanupTimer);
+        room.cleanupTimer = null;
+      }
+      this.io.to(room.state.roomCode).emit(EVENTS.ROOM_CLOSED, { reason: 'Oda sahibi odayı kapattı.' });
+      for (const sid of room.sockets.values()) {
+        const s = this.io.sockets.sockets.get(sid);
+        if (!s) continue;
+        s.leave(room.state.roomCode);
+        s.data.roomCode = undefined;
+        s.data.playerId = undefined;
+      }
+      this.rooms.delete(room.state.roomCode);
+    } else {
+      room.sockets.delete(player.id);
+      room.state.players = room.state.players.filter((p) => p.id !== player.id);
+      socket.leave(room.state.roomCode);
+      socket.data.roomCode = undefined;
+      socket.data.playerId = undefined;
+      this.broadcastState(room);
+    }
+  }
 
   private onDisconnect(socket: Socket): void {
     const room = this.roomOf(socket);

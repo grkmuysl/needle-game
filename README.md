@@ -121,9 +121,10 @@ yeniden başlatılmadan soru ekleyip çıkarabilirsin.
   **Akıl Okuyucu'nun takım arkadaşları** sürükleyip kilitler (takımda başka kimse
   yoksa herkes tahmin eder); rakip takım izler ve sol/sağ bonus tahmini yapar.
   Halka puanlaması: ±2 → 4p, ±6 → 2p, ±12 → 1p.
-- **Casus oylaması:** tur skoru gösterildikten sonra, casus açıklanmadan önce
-  herkes "casus kimdi?" oylaması yapar — doğru bilen her oyuncu takımına +1
-  kazandırır; sonra casus açıklanır.
+- **Casus oylaması:** her takımın **kendi casusu** olur. Tur skoru gösterildikten
+  sonra herkes yalnızca **kendi takımındaki** casusu oylar — doğru bilen oyuncu
+  takımına +1 kazandırır; sonra her takımın casusu açıklanır. Casus rolü açık bir
+  odanın başlaması için **en az 6 oyuncu** gerekir.
 - **Gizli Hedef modu** (oda ayarı): "Rastgele"de hedefi oyun verir, Akıl Okuyucu
   ona uygun kelime bulur; "Akıl Okuyucu Seçer"de ise kelimeyi de hedef konumunu da
   Akıl Okuyucu belirler (örn. "oyuncak araba" deyip ibreyi 40'a yerleştirir).
@@ -132,7 +133,14 @@ yeniden başlatılmadan soru ekleyip çıkarabilirsin.
 - Sürenin %75'i geçince maksimum puan İç Halka değerine düşer (zaman baskısı).
 - Tahminciler arasında gizli bir **Casus** olabilir (ayarlardan açılıp kapanır).
 - Tur başında takımlar **joker çarkından** kart kazanır: Çift İpucu, Dondur,
-  Ya Hep Ya Hiç, Casus Paniği (ayarlardan açılıp kapanır).
+  Ya Hep Ya Hiç, Casus Paniği (ayarlardan açılıp kapanır; anlamları lobideki
+  "Jokerler ne işe yarar?" modalında yazar). **Ya Hep Ya Hiç** yalnızca Akıl
+  Okuyucu'nun takımına dağıtılır (puanı yalnızca o takım kazanır).
+- Turlar arası **round_intro** ekranında geri sayım gösterilir (kaç saniye sonra
+  başlayacağı bellidir).
+- **Odadan çıkış:** herkes lobiden/oyun sonundan odadan çıkabilir; **oda sahibi
+  çıkarsa oda kapanır** ve diğer oyuncular başlangıç ekranına döner (yeniden oda
+  kurabilmek için).
 - Ardışık isabetler (Bullseye/İç Halka) seri bonusu üretir; tam ıskalamak seriyi sıfırlar.
 - Herkes bir kez Akıl Okuyucu olunca oyun biter.
 - Oyuncular katılırken emoji avatar seçer; host ayarları lobide de değiştirebilir.

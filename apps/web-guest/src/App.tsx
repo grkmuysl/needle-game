@@ -3,6 +3,7 @@ import {
   AVATARS,
   GAME_LIMITS,
   JOKER_CARDS,
+  JOKER_CARD_IDS,
   type ClientRoomState,
   type ClientRound,
   type Player,
@@ -73,6 +74,39 @@ export default function App() {
 }
 
 // ---- helpers ----
+
+function JokerInfoButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button className="joker-info-btn" onClick={() => setOpen(true)}>
+        ℹ️ Jokerler ne işe yarar?
+      </button>
+      {open && (
+        <div className="modal-backdrop" onClick={() => setOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>🎰 Joker Kartları</h2>
+            {JOKER_CARD_IDS.map((id) => {
+              const c = JOKER_CARDS[id];
+              return (
+                <div key={id} className="joker-info-row">
+                  <span className="joker-info-emoji">{c.emoji}</span>
+                  <div>
+                    <div className="joker-info-name">{c.name}</div>
+                    <div className="muted">{c.description}</div>
+                  </div>
+                </div>
+              );
+            })}
+            <button className="btn" onClick={() => setOpen(false)}>
+              Kapat
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
 
 function useMe(game: GameClient): Player | null {
   return useMemo(
@@ -335,7 +369,12 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
         <div className="toggle-row">
           <div>
             <div className="label">🕵️ Casus Rolü</div>
-            <div className="sub">Her tur bir tahminci gizlice sabotajcı olur</div>
+            <div className="sub">
+              Her takımın kendi casusu olur; herkes kendi takımının casusunu bulmaya çalışır.
+              {room.settings.spyRoleEnabled && room.players.length < GAME_LIMITS.spyMinPlayers && (
+                <strong style={{ color: '#ff6b35' }}> En az {GAME_LIMITS.spyMinPlayers} oyuncu gerekli!</strong>
+              )}
+            </div>
           </div>
           {me?.isHost ? (
             <label className="switch">
@@ -356,6 +395,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
           <div>
             <div className="label">🎰 Joker Kartları</div>
             <div className="sub">Her tur başında takımlara çarktan joker</div>
+            <JokerInfoButton />
           </div>
           {me?.isHost ? (
             <label className="switch">
@@ -471,11 +511,25 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
           <div>Oda sahibi oyunu başlatana kadar bekleniyor…</div>
         </div>
       )}
+      <button className="btn ghost small" style={{ alignSelf: 'center' }} onClick={game.actions.leaveRoom}>
+        {me?.isHost ? '🚪 Odayı Kapat ve Çık' : '🚪 Odadan Çık'}
+      </button>
     </>
   );
 }
 
 // ---- round intro: role reveal + wheel ----
+
+function IntroCountdown({ deadlineAt }: { deadlineAt: number | null }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  if (!deadlineAt) return null;
+  const secs = Math.max(0, Math.ceil((deadlineAt - now) / 1000));
+  return <div className="intro-countdown">⏳ {secs} saniye sonra başlıyor…</div>;
+}
 
 function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
   const me = useMe(game);
@@ -493,6 +547,7 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
         <p className="muted">
           {solo ? 'Kelimeyi veren' : 'Akıl Okuyucu'}: <strong>{mindReader?.avatar} {mindReader?.displayName}</strong>
         </p>
+        <IntroCountdown deadlineAt={round.introDeadlineAt} />
       </div>
       {isMindReader ? (
         <div className="role-card mr">
@@ -792,7 +847,10 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
       )}
 
       {room.settings.jokerCardsEnabled && !locked && (
-        <JokerBadge room={room} myTeamId={me?.teamId ?? null} onUse={game.actions.useJoker} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
+          <JokerBadge room={room} myTeamId={me?.teamId ?? null} onUse={game.actions.useJoker} />
+          <JokerInfoButton />
+        </div>
       )}
 
       {locked ? (
@@ -911,8 +969,6 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
   if (!result) return <div className="card muted">Sonuç bekleniyor…</div>;
 
   const voteResult = game.spyVoteResult;
-  const spyId = voteResult?.spyPlayerId ?? result.spyPlayerId;
-  const spy = spyId ? room.players.find((p) => p.id === spyId) : null;
   const voting = room.status === 'spy_vote';
   const connectedCount = room.players.filter((p) => p.connected).length;
   const correctVoters = voteResult
@@ -921,6 +977,10 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
   const mindReader = room.players.find((p) => p.id === round.mindReaderPlayerId);
   const mrTeam = room.teams.find((t) => t.id === mindReader?.teamId);
   const mrAward = result.scoreAwarded.find((a) => a.teamId === mrTeam?.id);
+  // each team hunts its own spy — you can only accuse a teammate (never yourself or the Mind Reader)
+  const spySuspects = room.players.filter(
+    (p) => p.teamId === me?.teamId && p.id !== game.playerId && p.id !== round.mindReaderPlayerId,
+  );
 
   return (
     <>
@@ -956,50 +1016,54 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
       </div>
       {voting && (
         <div className="card">
-          <h2>🕵️ Casus Kimdi?</h2>
+          <h2>🕵️ Takımının Casusu Kim?</h2>
           <p className="muted" style={{ marginBottom: 10 }}>
-            Doğru bilenin takımı +1 puan kazanır · {round.spyVoteCount}/{connectedCount} oy kullanıldı
+            Kendi takımındaki casusu bul — doğru bilen +1 kazandırır · {round.spyVoteCount}/{connectedCount} oy kullanıldı
           </p>
           {myVote ? (
             <div className="waiting-pulse">
               <span className="dot">🗳️</span>
               <div>Oyunu kullandın — diğer oyuncular bekleniyor…</div>
             </div>
+          ) : spySuspects.length === 0 ? (
+            <div className="muted">Takımında oy verebileceğin başka oyuncu yok.</div>
           ) : (
             <div className="vote-grid">
-              {room.players
-                .filter((p) => p.id !== game.playerId)
-                .map((p) => (
-                  <button
-                    key={p.id}
-                    className="vote-option"
-                    onClick={() => {
-                      setMyVote(p.id);
-                      game.actions.submitSpyVote(p.id);
-                    }}
-                  >
-                    <span className="avatar">{p.avatar}</span>
-                    {p.displayName}
-                  </button>
-                ))}
+              {spySuspects.map((p) => (
+                <button
+                  key={p.id}
+                  className="vote-option"
+                  onClick={() => {
+                    setMyVote(p.id);
+                    game.actions.submitSpyVote(p.id);
+                  }}
+                >
+                  <span className="avatar">{p.avatar}</span>
+                  {p.displayName}
+                </button>
+              ))}
             </div>
           )}
         </div>
       )}
       {!voting && room.settings.spyRoleEnabled && (
         <div className="spy-reveal">
-          {spy ? (
+          {voteResult && voteResult.spies.length > 0 ? (
             <div>
-              <div>
-                🕵️ Casus <strong>{spy.avatar} {spy.displayName}</strong> idi!
+              {voteResult.spies.map((s) => {
+                const sp = room.players.find((p) => p.id === s.spyPlayerId);
+                const team = room.teams.find((t) => t.id === s.teamId);
+                return (
+                  <div key={s.teamId}>
+                    🕵️ {team?.name} casusu: <strong>{sp?.avatar} {sp?.displayName}</strong> idi!
+                  </div>
+                );
+              })}
+              <div className="spy-vote-outcome">
+                {correctVoters.length > 0
+                  ? `✅ Doğru bilenler: ${correctVoters.map((p) => p.displayName).join(', ')} (takımlarına +1)`
+                  : '❌ Kimse kendi casusunu bilemedi!'}
               </div>
-              {voteResult && (
-                <div className="spy-vote-outcome">
-                  {correctVoters.length > 0
-                    ? `✅ Doğru bilenler: ${correctVoters.map((p) => p.displayName).join(', ')} (takımlarına +1)`
-                    : '❌ Kimse casusu bilemedi!'}
-                </div>
-              )}
             </div>
           ) : (
             <>🚨 Bu tur casus yoktu (Casus Paniği oynandı).</>
@@ -1059,6 +1123,9 @@ function SoloGameOverScreen({ game, room }: { game: GameClient; room: ClientRoom
           <div>Oda sahibi yeni oyun başlatabilir…</div>
         </div>
       )}
+      <button className="btn ghost small" style={{ alignSelf: 'center' }} onClick={game.actions.leaveRoom}>
+        {me?.isHost ? '🚪 Odayı Kapat ve Çık' : '🚪 Odadan Çık'}
+      </button>
     </>
   );
 }
@@ -1096,6 +1163,9 @@ function GameOverScreen({ game, room }: { game: GameClient; room: ClientRoomStat
           <div>Oda sahibi yeni oyun başlatabilir…</div>
         </div>
       )}
+      <button className="btn ghost small" style={{ alignSelf: 'center' }} onClick={game.actions.leaveRoom}>
+        {me?.isHost ? '🚪 Odayı Kapat ve Çık' : '🚪 Odadan Çık'}
+      </button>
     </>
   );
 }

@@ -25,6 +25,8 @@ export const STREAK = {
 
 export const GAME_LIMITS = {
   minPlayers: 3,
+  /** spy role needs enough players for a per-team spy + a meaningful vote */
+  spyMinPlayers: 6,
   maxPlayers: 10,
   roomCodeLength: 4,
   maxClueLength: 40,

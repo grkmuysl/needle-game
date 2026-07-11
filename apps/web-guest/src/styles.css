@@ -115,6 +115,28 @@ body {
 }
 .pack-chips button.active { background: var(--ink); color: #fff; }
 
+/* ---- intro countdown ---- */
+.intro-countdown { margin-top: 8px; font-weight: 800; color: var(--accent); font-size: 15px; }
+
+/* ---- joker info modal ---- */
+.joker-info-btn {
+  margin-top: 6px; border: none; background: none; padding: 0; cursor: pointer;
+  color: var(--cool); font-weight: 800; font-size: 12px; text-decoration: underline;
+}
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(20, 8, 60, 0.62); z-index: 50;
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.modal {
+  background: #fff; color: var(--ink); border-radius: 18px; padding: 20px;
+  max-width: 420px; width: 100%; max-height: 82vh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.modal h2 { text-align: center; }
+.joker-info-row { display: flex; gap: 12px; align-items: flex-start; }
+.joker-info-emoji { font-size: 30px; line-height: 1; }
+.joker-info-name { font-weight: 900; }
+
 /* ---- solo (free-for-all) mode ---- */
 .lobby-players { display: flex; flex-wrap: wrap; gap: 8px; }
 .player-scoreboard { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
