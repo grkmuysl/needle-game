@@ -1026,11 +1026,6 @@ export class GameServer {
     const round = room?.state.currentRound;
     if (!room || !round || !room.state.settings.jokerCardsEnabled)
       return this.error(socket, 'jokers_disabled', 'Joker kartları bu oyunda kapalı.');
-    if (
-      (room.state.status !== 'clue_phase' && room.state.status !== 'guessing_phase' && room.state.status !== 'round_intro') ||
-      round.lockedNeedlePosition !== null
-    )
-      return this.error(socket, 'bad_phase', 'Joker şu anda kullanılamaz.');
 
     const player = this.playerOf(socket, room);
     if (!player?.teamId) return this.error(socket, 'no_team', 'Bir takımda değilsin.');
@@ -1039,6 +1034,15 @@ export class GameServer {
     if (!assignment || assignment.cardId !== payload?.cardId)
       return this.error(socket, 'no_such_card', 'Takımının elinde bu kart yok.');
     if (assignment.used) return this.error(socket, 'card_used', 'Bu kart zaten kullanıldı.');
+
+    // Sabotage may be played AFTER the needle locks (the opposing team shifts the
+    // locked position during the bonus-guess window); every other card must land
+    // before the lock.
+    const isSabotage = assignment.cardId === 'sabotage';
+    if (room.state.status !== 'clue_phase' && room.state.status !== 'guessing_phase' && room.state.status !== 'round_intro')
+      return this.error(socket, 'bad_phase', 'Joker şu anda kullanılamaz.');
+    if (round.lockedNeedlePosition !== null && !isSabotage)
+      return this.error(socket, 'bad_phase', 'Joker şu anda kullanılamaz.');
 
     const mindReader = room.state.players.find((p) => p.id === round.mindReaderPlayerId)!;
     const isMindReaderTeam = player.teamId === mindReader.teamId;
@@ -1077,7 +1081,13 @@ export class GameServer {
         const dir = payload?.direction;
         if (dir !== 'left' && dir !== 'right')
           return this.error(socket, 'invalid_direction', 'Sabotaj için bir yön seçmelisin.');
-        round.sabotageOffset = dir === 'left' ? -SABOTAGE_SHIFT : SABOTAGE_SHIFT;
+        const delta = dir === 'left' ? -SABOTAGE_SHIFT : SABOTAGE_SHIFT;
+        round.sabotageOffset = delta;
+        // played after the lock: shift the already-locked needle now (before the
+        // lock the offset is applied in doLock instead)
+        if (round.lockedNeedlePosition !== null) {
+          round.lockedNeedlePosition = Math.min(100, Math.max(0, round.lockedNeedlePosition + delta));
+        }
         break;
       }
     }

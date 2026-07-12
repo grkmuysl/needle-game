@@ -163,7 +163,8 @@ yeniden başlatılmadan soru ekleyip çıkarabilirsin.
   - **Akıl Okuyucu'nun (tahmin eden) takımı:** Çift İpucu (ikinci ipucu kelimesi),
     Ya Hep Ya Hiç (isabet 2×, ıska 0), Geniş Halka (bu tur puanlama halkaları genişler).
   - **Rakip (izleyen) takım:** Dondur (süreden 15 sn çalar), Çifte Bahis (sol/sağ
-    bonus +1 yerine +2), Sabotaj (kilitlenen ibreyi seçtiği yöne 10 birim kaydırır).
+    bonus +1 yerine +2), Sabotaj (ibre kilitlendikten sonra bile kilitli ibreyi
+    seçtiği yöne 10 birim kaydırır).
 - Turlar arası **round_intro** ekranında geri sayım gösterilir (kaç saniye sonra
   başlayacağı bellidir).
 - **Odadan çıkış:** herkes lobiden/oyun sonundan odadan çıkabilir; **oda sahibi

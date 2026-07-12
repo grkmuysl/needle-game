@@ -880,6 +880,10 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
   const canDrag = !isMindReader && (mrTeammates.length === 0 || me?.teamId === mindReader?.teamId);
   const wideRings = round.activeJokerCards.some((j) => j.cardId === 'wide_rings' && j.used);
   const isAgent = game.myRole === 'agent'; // hidden helper on the MR's team who knows the target
+  // Sabotage can be played after the lock too — the opposing team shifts the locked needle
+  const myJoker = round.activeJokerCards.find((j) => j.teamId === me?.teamId);
+  const canSabotageNow =
+    room.settings.jokerCardsEnabled && iAmOpposing && myJoker?.cardId === 'sabotage' && !myJoker.used;
 
   const submitClue = () => {
     const c = clueInput.trim();
@@ -1005,6 +1009,19 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
             <Text style={s.muted}>
               İbre {round.lockedNeedlePosition} üzerinde kilitlendi. Gerçek hedef hangi tarafta?
             </Text>
+            {canSabotageNow && (
+              <View style={{ marginTop: 12 }}>
+                <Text style={s.muted}>🌀 Sabotaj hakkın var — kilitli ibreyi kaydır (isteğe bağlı):</Text>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+                  <View style={{ flex: 1 }}>
+                    <BigButton label="⬅️ SOLA 10" color={COLORS.ink} onPress={() => game.actions.useJoker('sabotage', 'left')} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <BigButton label="SAĞA 10 ➡️" color={COLORS.ink} onPress={() => game.actions.useJoker('sabotage', 'right')} />
+                  </View>
+                </View>
+              </View>
+            )}
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
               <View style={{ flex: 1 }}>
                 <BigButton label="⬅️ SOLDA" onPress={() => game.actions.submitOpposingGuess('left')} />

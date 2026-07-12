@@ -42,7 +42,7 @@ export const JOKER_CARDS: Record<JokerCardId, JokerCardDef> = {
     id: 'sabotage',
     name: 'Sabotaj',
     emoji: '🌀',
-    description: 'Kilitlenen ibreyi seçtiğiniz yöne 10 birim kaydırır.',
+    description: 'İbre kilitlendikten sonra bile, kilitli ibreyi seçtiğiniz yöne 10 birim kaydırır.',
     side: 'opposing',
   },
 };

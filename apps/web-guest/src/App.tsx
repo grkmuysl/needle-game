@@ -960,6 +960,10 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
   const canDrag = !isMindReader && (mrTeammates.length === 0 || me?.teamId === mrTeamId);
   const wideRings = round.activeJokerCards.some((j) => j.cardId === 'wide_rings' && j.used);
   const isAgent = game.myRole === 'agent'; // hidden helper on the MR's team who knows the target
+  // Sabotage can be played after the lock too — the opposing team shifts the locked needle
+  const myJoker = round.activeJokerCards.find((j) => j.teamId === me?.teamId);
+  const canSabotageNow =
+    room.settings.jokerCardsEnabled && iAmOpposing && myJoker?.cardId === 'sabotage' && !myJoker.used;
 
   const submitClue = () => {
     const c = clueInput.trim();
@@ -1094,6 +1098,21 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
             <p className="muted" style={{ marginBottom: 10 }}>
               İbre <strong>{round.lockedNeedlePosition}</strong> üzerinde kilitlendi. Gerçek hedef hangi tarafta?
             </p>
+            {canSabotageNow && (
+              <div style={{ marginBottom: 14 }}>
+                <p className="muted" style={{ marginBottom: 6 }}>
+                  🌀 Sabotaj hakkın var — kilitli ibreyi kaydır (isteğe bağlı):
+                </p>
+                <div className="guess-buttons">
+                  <button className="btn ghost" onClick={() => game.actions.useJoker('sabotage', 'left')}>
+                    ⬅️ SOLA 10
+                  </button>
+                  <button className="btn ghost" onClick={() => game.actions.useJoker('sabotage', 'right')}>
+                    SAĞA 10 ➡️
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="guess-buttons">
               <button className="btn" onClick={() => game.actions.submitOpposingGuess('left')}>
                 ⬅️ SOLDA
