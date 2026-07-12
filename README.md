@@ -76,8 +76,30 @@ Oyun tek servis olarak Railway'de yayında: **https://needle-game-production.up.
   üzerinden prod sunucuya bağlanır; `null` yapılırsa yerel geliştirme adreslerine döner.
 - Sunucu `PORT` env değişkenini okur; ayrı web hostu kullanılacaksa izinli
   origin'ler `CORS_ORIGIN` (virgülle ayrık) ile daraltılabilir.
-- MVP kalıcılığı in-memory'dir (`Map<roomCode, RoomState>`); veritabanı yoktur —
-  deploy/yeniden başlatma aktif odaları sıfırlar.
+- **`AUTH_SECRET`** (üretimde mutlaka ayarla): hesap token'larını imzalayan gizli
+  anahtar. Ayarlanmazsa geliştirme varsayılanı kullanılır (token'lar tahmin
+  edilebilir olur) — Railway variables'a rastgele uzun bir değer ekle.
+- Oda/tur durumu in-memory'dir (`Map<roomCode, RoomState>`); deploy/yeniden
+  başlatma aktif odaları sıfırlar. **Hesaplar ve maç geçmişi ise SQLite'ta
+  kalıcıdır** (soru havuzuyla aynı `DB_PATH` veritabanı, Railway kalıcı volume).
+
+## Hesaplar (opsiyonel giriş)
+
+Oyun hesapsız da oynanır — misafirler yine oda koduyla bir isim/avatar seçip
+katılır. İsteyen **kayıt olup giriş** yaparak kalıcı profil + istatistik kazanır.
+
+- **Kayıt/giriş:** landing ekranındaki "🔑 Hesabınla gir" paneli. Kullanıcı adı
+  (3–16 karakter, harf/rakam/`_`) + şifre (en az 6). Şifreler `node:crypto`
+  **scrypt** ile tuz+hash olarak saklanır, asla düz metin.
+- **Token:** HMAC ile imzalı, durumsuz (stateless) bir token istemcide saklanır
+  (`localStorage`), socket handshake'inde ve `Authorization: Bearer` başlığında
+  gider; 30 gün geçerli.
+- **REST API:** `POST /api/auth/register`, `POST /api/auth/login`,
+  `GET /api/auth/me` (profil + son maçlar). Girişli bir kullanıcı oyuna hep
+  hesap adı/avatarıyla oturur; oyun bitince (galibiyet/puan/maç geçmişi)
+  `users` + `match_history` tablolarına işlenir.
+- **Profil:** landing'de "📊 Profil" — oynanan oyun, galibiyet, kazanma oranı,
+  toplam puan ve son maçlar.
 
 ## Soru Havuzu ve Yönetimi
 
@@ -164,5 +186,6 @@ yeniden başlatılmadan soru ekleyip çıkarabilirsin.
 
 ## MVP Kapsamı Dışında (spec gereği)
 
-Sesli sohbet/WebRTC, veritabanı/hesaplar, tahmin-değiştirme takibi (ürün sahibi
-tarafından açıkça reddedildi), ödeme/ekonomi sistemleri.
+Sesli sohbet/WebRTC, tahmin-değiştirme takibi (ürün sahibi tarafından açıkça
+reddedildi), ödeme/ekonomi sistemleri. (Opsiyonel hesaplar/istatistik artık
+eklendi — yukarıdaki "Hesaplar" bölümüne bakın.)

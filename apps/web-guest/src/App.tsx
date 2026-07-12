@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AVATARS,
+  AUTH_LIMITS,
   GAME_LIMITS,
   JOKER_CARDS,
   JOKER_CARD_IDS,
@@ -10,6 +11,7 @@ import {
   type RoundResultPayload,
 } from '@needle/shared';
 import { useGame, type GameClient, SERVER_URL } from './useGame';
+import { useAuth, type AuthClient } from './useAuth';
 import { Dial } from './components/Dial';
 import {
   ChatPanel,
@@ -35,7 +37,8 @@ const CONFETTI_BY_RING: Record<RoundResultPayload['ringLabel'], number> = {
 };
 
 export default function App() {
-  const game = useGame();
+  const auth = useAuth();
+  const game = useGame(auth.token);
   const { room } = game;
 
   return (
@@ -45,7 +48,7 @@ export default function App() {
         <small>SOSYAL PARTİ OYUNU</small>
       </div>
       {!game.connected && <div className="card muted">Sunucuya bağlanılıyor…</div>}
-      {game.connected && !room && <JoinScreen game={game} />}
+      {game.connected && !room && <JoinScreen game={game} auth={auth} />}
       {room?.status === 'lobby' && <LobbyScreen game={game} room={room} />}
       {room?.status === 'round_intro' && <RoundIntroScreen game={game} room={room} />}
       {(room?.status === 'clue_phase' || room?.status === 'guessing_phase') && room.currentRound && (
@@ -117,7 +120,7 @@ function useMe(game: GameClient): Player | null {
 
 // ---- join ----
 
-function JoinScreen({ game }: { game: GameClient }) {
+function JoinScreen({ game, auth }: { game: GameClient; auth: AuthClient }) {
   const [tab, setTab] = useState<'join' | 'host'>('join');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -125,9 +128,17 @@ function JoinScreen({ game }: { game: GameClient }) {
   const [teamMode, setTeamMode] = useState<'random' | 'manual'>('random');
   const [targetMode, setTargetMode] = useState<'auto' | 'manual'>('auto');
   const [gameMode, setGameMode] = useState<'teams' | 'solo'>('teams');
+  const [showProfile, setShowProfile] = useState(false);
+
+  // logged-in users always play under their account identity; guests pick per-game
+  const loggedIn = !!auth.user;
+  const effName = loggedIn ? auth.user!.username : name;
+  const effAvatar = loggedIn ? auth.user!.avatar : avatar;
 
   return (
     <div className="card">
+      {showProfile && <ProfileModal auth={auth} onClose={() => setShowProfile(false)} />}
+      <AuthPanel auth={auth} onOpenProfile={() => setShowProfile(true)} />
       <div className="tabs">
         <button className={tab === 'join' ? 'active' : ''} onClick={() => setTab('join')}>
           Odaya Katıl
@@ -136,31 +147,42 @@ function JoinScreen({ game }: { game: GameClient }) {
           Oda Kur
         </button>
       </div>
-      <div className="field">
-        <label>Adın</label>
-        <input
-          className="input"
-          value={name}
-          maxLength={GAME_LIMITS.maxDisplayNameLength}
-          placeholder="Örn: Deniz"
-          onChange={(e) => setName(e.target.value)}
-        />
-      </div>
-      <div className="field">
-        <label>Avatarın</label>
-        <div className="avatar-grid">
-          {AVATARS.map((a) => (
-            <button
-              key={a}
-              type="button"
-              className={`avatar-option${avatar === a ? ' selected' : ''}`}
-              onClick={() => setAvatar(a)}
-            >
-              {a}
-            </button>
-          ))}
+      {loggedIn ? (
+        <div className="field">
+          <label>Kimlik</label>
+          <div className="account-identity">
+            <span className="avatar">{auth.user!.avatar}</span> {auth.user!.username} olarak oynuyorsun
+          </div>
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="field">
+            <label>Adın</label>
+            <input
+              className="input"
+              value={name}
+              maxLength={GAME_LIMITS.maxDisplayNameLength}
+              placeholder="Örn: Deniz"
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label>Avatarın</label>
+            <div className="avatar-grid">
+              {AVATARS.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  className={`avatar-option${avatar === a ? ' selected' : ''}`}
+                  onClick={() => setAvatar(a)}
+                >
+                  {a}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
       {tab === 'join' ? (
         <>
           <div className="field">
@@ -175,8 +197,8 @@ function JoinScreen({ game }: { game: GameClient }) {
           </div>
           <button
             className="btn"
-            disabled={!name.trim() || code.length !== GAME_LIMITS.roomCodeLength}
-            onClick={() => game.actions.joinRoom(code, name, avatar)}
+            disabled={!effName.trim() || code.length !== GAME_LIMITS.roomCodeLength}
+            onClick={() => game.actions.joinRoom(code, effName, effAvatar)}
           >
             KATIL 🚀
           </button>
@@ -240,15 +262,200 @@ function JoinScreen({ game }: { game: GameClient }) {
           </p>
           <button
             className="btn cool"
-            disabled={!name.trim()}
+            disabled={!effName.trim()}
             onClick={() =>
-              game.actions.createRoom(name, { gameMode, teamAssignment: teamMode, targetMode }, avatar)
+              game.actions.createRoom(effName, { gameMode, teamAssignment: teamMode, targetMode }, effAvatar)
             }
           >
             ODA KUR 🏠
           </button>
         </>
       )}
+    </div>
+  );
+}
+
+// ---- account: login/register panel + profile ----
+
+function AuthPanel({ auth, onOpenProfile }: { auth: AuthClient; onOpenProfile: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [avatar, setAvatar] = useState(AVATARS[0]);
+
+  if (auth.user) {
+    return (
+      <div className="auth-bar">
+        <span className="auth-id">
+          <span className="avatar">{auth.user.avatar}</span> {auth.user.username}
+        </span>
+        <span className="auth-actions">
+          <button className="btn ghost small" onClick={onOpenProfile}>
+            📊 Profil
+          </button>
+          <button className="btn ghost small" onClick={auth.logout}>
+            Çıkış
+          </button>
+        </span>
+      </div>
+    );
+  }
+
+  const submit = async () => {
+    const ok =
+      mode === 'login'
+        ? await auth.login(username.trim(), password)
+        : await auth.register(username.trim(), password, avatar);
+    if (ok) {
+      setOpen(false);
+      setPassword('');
+    }
+  };
+
+  if (!open) {
+    return (
+      <button
+        className="auth-toggle"
+        onClick={() => {
+          auth.clearError();
+          setOpen(true);
+        }}
+      >
+        🔑 Hesabınla gir / kayıt ol <span className="muted">(opsiyonel)</span>
+      </button>
+    );
+  }
+
+  return (
+    <div className="auth-panel">
+      <div className="tabs">
+        <button
+          className={mode === 'login' ? 'active' : ''}
+          onClick={() => {
+            setMode('login');
+            auth.clearError();
+          }}
+        >
+          Giriş
+        </button>
+        <button
+          className={mode === 'register' ? 'active' : ''}
+          onClick={() => {
+            setMode('register');
+            auth.clearError();
+          }}
+        >
+          Kayıt Ol
+        </button>
+      </div>
+      <div className="field">
+        <label>Kullanıcı adı</label>
+        <input
+          className="input"
+          value={username}
+          maxLength={AUTH_LIMITS.usernameMax}
+          placeholder="ör: deniz_42"
+          onChange={(e) => setUsername(e.target.value)}
+        />
+      </div>
+      <div className="field">
+        <label>Şifre</label>
+        <input
+          className="input"
+          type="password"
+          value={password}
+          maxLength={AUTH_LIMITS.passwordMax}
+          placeholder="en az 6 karakter"
+          onChange={(e) => setPassword(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && submit()}
+        />
+      </div>
+      {mode === 'register' && (
+        <div className="field">
+          <label>Avatarın</label>
+          <div className="avatar-grid">
+            {AVATARS.map((a) => (
+              <button
+                key={a}
+                type="button"
+                className={`avatar-option${avatar === a ? ' selected' : ''}`}
+                onClick={() => setAvatar(a)}
+              >
+                {a}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {auth.error && <div className="auth-error">{auth.error}</div>}
+      <button
+        className="btn"
+        disabled={auth.busy || !username.trim() || password.length < AUTH_LIMITS.passwordMin}
+        onClick={submit}
+      >
+        {auth.busy ? '…' : mode === 'login' ? 'GİRİŞ YAP' : 'KAYIT OL'}
+      </button>
+      <button className="auth-toggle" style={{ marginTop: 8 }} onClick={() => setOpen(false)}>
+        ↓ Misafir olarak devam et
+      </button>
+    </div>
+  );
+}
+
+function ProfileModal({ auth, onClose }: { auth: AuthClient; onClose: () => void }) {
+  useEffect(() => {
+    auth.refresh(); // freshen stats when the profile opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const u = auth.user;
+  if (!u) return null;
+  const winRate = u.gamesPlayed > 0 ? Math.round((u.gamesWon / u.gamesPlayed) * 100) : 0;
+  const matches = auth.profile?.recentMatches ?? [];
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="profile-head">
+          <span className="profile-avatar">{u.avatar}</span>
+          <h2>{u.username}</h2>
+        </div>
+        <div className="profile-stats">
+          <div className="stat">
+            <div className="stat-num">{u.gamesPlayed}</div>
+            <div className="stat-label">Oyun</div>
+          </div>
+          <div className="stat">
+            <div className="stat-num">{u.gamesWon}</div>
+            <div className="stat-label">Galibiyet</div>
+          </div>
+          <div className="stat">
+            <div className="stat-num">%{winRate}</div>
+            <div className="stat-label">Kazanma</div>
+          </div>
+          <div className="stat">
+            <div className="stat-num">{u.totalScore}</div>
+            <div className="stat-label">Toplam Puan</div>
+          </div>
+        </div>
+        <h3 style={{ marginTop: 16, marginBottom: 8 }}>Son Maçlar</h3>
+        {matches.length === 0 ? (
+          <div className="muted">Henüz maç yok — bir oyun oyna! 🎯</div>
+        ) : (
+          <div className="match-list">
+            {matches.map((m) => (
+              <div key={m.id} className={`match-row${m.won ? ' won' : ''}`}>
+                <span>{m.gameMode === 'solo' ? '🎯 Herkes Tek' : '👥 Takımlar'}</span>
+                <span>{m.won ? '🏆 Kazandı' : '— Kaybetti'}</span>
+                <span>{m.score} puan</span>
+                <span className="muted">{m.players} kişi</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <button className="btn" onClick={onClose} style={{ marginTop: 16 }}>
+          Kapat
+        </button>
+      </div>
     </div>
   );
 }

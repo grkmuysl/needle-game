@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { CONCEPT_CARDS, type ConceptCard } from '@needle/shared';
+import { CONCEPT_CARDS, type ConceptCard, type AccountUser, type MatchRecord } from '@needle/shared';
+import { hashPassword, verifyPassword } from './auth';
 
 /**
  * Persistent question pool. Everything else (rooms, rounds) stays in-memory
@@ -74,6 +75,120 @@ export function initDb(): void {
       setCat.run(card.category, card.left, card.right, DEFAULT_CATEGORY);
     }
   }
+
+  // ---- account system: registered users + their match history ----
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL,
+      username_lower TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      avatar TEXT NOT NULL,
+      games_played INTEGER NOT NULL DEFAULT 0,
+      games_won INTEGER NOT NULL DEFAULT 0,
+      total_score INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS match_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      played_at TEXT NOT NULL DEFAULT (datetime('now')),
+      game_mode TEXT NOT NULL,
+      won INTEGER NOT NULL,
+      score INTEGER NOT NULL,
+      players INTEGER NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    )
+  `);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_match_user ON match_history(user_id, played_at)');
+}
+
+// ---- account system ----
+
+interface UserRaw {
+  id: number;
+  username: string;
+  username_lower: string;
+  password_hash: string;
+  avatar: string;
+  games_played: number;
+  games_won: number;
+  total_score: number;
+  created_at: string;
+}
+
+function toAccountUser(r: UserRaw): AccountUser {
+  return {
+    id: r.id,
+    username: r.username,
+    avatar: r.avatar,
+    gamesPlayed: r.games_played,
+    gamesWon: r.games_won,
+    totalScore: r.total_score,
+    createdAt: r.created_at,
+  };
+}
+
+/** Create a user; returns the new profile, or 'taken' if the username already exists. */
+export function createUser(username: string, password: string, avatar: string): AccountUser | 'taken' {
+  const lower = username.toLowerCase();
+  const existing = db.prepare('SELECT id FROM users WHERE username_lower = ?').get(lower);
+  if (existing) return 'taken';
+  const result = db
+    .prepare('INSERT INTO users (username, username_lower, password_hash, avatar) VALUES (?, ?, ?, ?)')
+    .run(username, lower, hashPassword(password), avatar);
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(result.lastInsertRowid as number) as unknown as UserRaw;
+  return toAccountUser(row);
+}
+
+/** Verify credentials; returns the profile on success, null otherwise. */
+export function authenticateUser(username: string, password: string): AccountUser | null {
+  const row = db.prepare('SELECT * FROM users WHERE username_lower = ?').get(username.toLowerCase()) as unknown as
+    | UserRaw
+    | undefined;
+  if (!row || !verifyPassword(password, row.password_hash)) return null;
+  return toAccountUser(row);
+}
+
+export function getUserById(id: number): AccountUser | null {
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as unknown as UserRaw | undefined;
+  return row ? toAccountUser(row) : null;
+}
+
+/** Record a finished game against a user and roll it into their aggregate stats. */
+export function recordMatch(
+  userId: number,
+  match: { gameMode: 'teams' | 'solo'; won: boolean; score: number; players: number },
+): void {
+  db.prepare(
+    'INSERT INTO match_history (user_id, game_mode, won, score, players) VALUES (?, ?, ?, ?, ?)',
+  ).run(userId, match.gameMode, match.won ? 1 : 0, match.score, match.players);
+  db.prepare(
+    'UPDATE users SET games_played = games_played + 1, games_won = games_won + ?, total_score = total_score + ? WHERE id = ?',
+  ).run(match.won ? 1 : 0, match.score, userId);
+}
+
+export function getRecentMatches(userId: number, limit = 10): MatchRecord[] {
+  const rows = db
+    .prepare('SELECT * FROM match_history WHERE user_id = ? ORDER BY id DESC LIMIT ?')
+    .all(userId, limit) as unknown as {
+    id: number;
+    played_at: string;
+    game_mode: string;
+    won: number;
+    score: number;
+    players: number;
+  }[];
+  return rows.map((r) => ({
+    id: r.id,
+    playedAt: r.played_at,
+    gameMode: r.game_mode === 'solo' ? 'solo' : 'teams',
+    won: r.won === 1,
+    score: r.score,
+    players: r.players,
+  }));
 }
 
 interface RawRow {

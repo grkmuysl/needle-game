@@ -67,7 +67,7 @@ function loadSession(): StoredSession | null {
   }
 }
 
-export function useGame(): GameClient {
+export function useGame(authToken: string | null = null): GameClient {
   const socketRef = useRef<Socket | null>(null);
   const sessionRef = useRef<StoredSession | null>(loadSession());
   const [connected, setConnected] = useState(false);
@@ -83,7 +83,12 @@ export function useGame(): GameClient {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const socket = io(SERVER_URL, { transports: ['websocket', 'polling'] });
+    // the signed account token (if any) rides the handshake so the server ties
+    // this socket to a registered user; changing it reconnects with the new identity
+    const socket = io(SERVER_URL, {
+      transports: ['websocket', 'polling'],
+      auth: authToken ? { token: authToken } : undefined,
+    });
     socketRef.current = socket;
 
     const saveSession = (roomCode: string, playerId: string) => {
@@ -165,7 +170,7 @@ export function useGame(): GameClient {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, []);
+  }, [authToken]);
 
   const roomCode = room?.roomCode ?? '';
 

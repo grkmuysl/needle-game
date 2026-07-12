@@ -400,3 +400,42 @@ body {
   padding: 14px 18px; font-weight: 900; font-size: 18px; color: #fff;
 }
 .final-team.winner { outline: 4px solid var(--accent); }
+
+/* ---- account: auth panel + profile ---- */
+.auth-toggle {
+  width: 100%; background: #f2eeff; color: var(--ink); border: 1px dashed #c9bdf0;
+  border-radius: 12px; padding: 10px; font-weight: 800; font-size: 14px; cursor: pointer; margin-bottom: 6px;
+}
+.auth-toggle .muted { color: var(--ink-soft); font-weight: 600; }
+.auth-panel { background: #f7f4ff; border: 1px solid #e4dcff; border-radius: 14px; padding: 12px; margin-bottom: 10px; }
+.auth-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: #f2eeff; border-radius: 12px; padding: 8px 12px; margin-bottom: 10px;
+}
+.auth-id { font-weight: 900; color: var(--ink); display: flex; align-items: center; gap: 6px; }
+.auth-id .avatar { font-size: 20px; }
+.auth-actions { display: flex; gap: 6px; }
+.auth-error {
+  background: #ffe2e2; color: #b3232f; border-radius: 10px; padding: 8px 10px;
+  font-size: 13px; font-weight: 700; margin-bottom: 8px;
+}
+.account-identity {
+  background: #f2eeff; border-radius: 12px; padding: 10px 12px; color: var(--ink); font-weight: 800;
+  display: flex; align-items: center; gap: 8px;
+}
+.account-identity .avatar { font-size: 22px; }
+
+.profile-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.profile-avatar { font-size: 40px; }
+.profile-head h2 { color: var(--ink); }
+.profile-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.profile-stats .stat { background: #f2eeff; border-radius: 12px; padding: 12px 6px; text-align: center; }
+.stat-num { font-size: 22px; font-weight: 900; color: var(--ink); }
+.stat-label { font-size: 11px; color: var(--ink-soft); font-weight: 700; margin-top: 2px; }
+.match-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+.match-row {
+  display: grid; grid-template-columns: 1.3fr 1fr 0.9fr 0.7fr; gap: 6px; align-items: center;
+  background: #f7f4ff; border-radius: 10px; padding: 8px 10px; font-size: 13px; font-weight: 700; color: var(--ink);
+}
+.match-row.won { background: #e6f8f4; outline: 1px solid var(--green); }
+.match-row .muted { color: var(--ink-soft); font-weight: 600; text-align: right; }

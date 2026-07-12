@@ -4,8 +4,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server } from 'socket.io';
+import { AVATARS, AUTH_LIMITS, USERNAME_PATTERN } from '@needle/shared';
 import { GameServer } from './game';
-import { addConcept, deleteConcept, initDb, listCategories, listConcepts, updateConcept } from './db';
+import {
+  addConcept,
+  authenticateUser,
+  createUser,
+  deleteConcept,
+  getRecentMatches,
+  getUserById,
+  initDb,
+  listCategories,
+  listConcepts,
+  updateConcept,
+} from './db';
+import { bearerToken, signToken, verifyToken } from './auth';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -24,6 +37,47 @@ export function createApp(): { httpServer: http.Server; io: Server } {
     // read-only, no secrets — allow any origin so a separate-host web client can read it too
     res.set('Access-Control-Allow-Origin', '*');
     res.json(listCategories().filter((c) => c.enabled > 0).map((c) => ({ name: c.name, enabled: c.enabled })));
+  });
+
+  // ---- account system (optional accounts: guests still quick-join) ----
+  // CORS for the auth API — dev serves web on :5173 hitting the server on :3001;
+  // in production the web app is same-origin so this is a harmless no-op.
+  app.use('/api/auth', (req, res, next) => {
+    res.set('Access-Control-Allow-Origin', req.headers.origin || '*');
+    res.set('Vary', 'Origin');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+    next();
+  });
+
+  app.post('/api/auth/register', (req, res) => {
+    const username = String(req.body?.username ?? '').trim();
+    const password = String(req.body?.password ?? '');
+    const avatar = AVATARS.includes(req.body?.avatar) ? (req.body.avatar as string) : AVATARS[0];
+    if (!USERNAME_PATTERN.test(username))
+      return res.status(400).json({ error: 'Kullanıcı adı 3-16 karakter olmalı (harf, rakam veya _).' });
+    if (password.length < AUTH_LIMITS.passwordMin || password.length > AUTH_LIMITS.passwordMax)
+      return res.status(400).json({ error: `Şifre en az ${AUTH_LIMITS.passwordMin} karakter olmalı.` });
+    const user = createUser(username, password, avatar);
+    if (user === 'taken') return res.status(409).json({ error: 'Bu kullanıcı adı zaten alınmış.' });
+    res.status(201).json({ token: signToken(user.id), user });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const username = String(req.body?.username ?? '').trim();
+    const password = String(req.body?.password ?? '');
+    const user = authenticateUser(username, password);
+    if (!user) return res.status(401).json({ error: 'Kullanıcı adı veya şifre hatalı.' });
+    res.json({ token: signToken(user.id), user });
+  });
+
+  app.get('/api/auth/me', (req, res) => {
+    const uid = verifyToken(bearerToken(req.header('authorization')));
+    if (uid === null) return res.status(401).json({ error: 'unauthorized' });
+    const user = getUserById(uid);
+    if (!user) return res.status(401).json({ error: 'unauthorized' });
+    res.json({ user, recentMatches: getRecentMatches(uid) });
   });
 
   // ---- question management API (admin) ----
@@ -83,7 +137,19 @@ export function createApp(): { httpServer: http.Server; io: Server } {
   });
 
   const game = new GameServer(io);
-  io.on('connection', (socket) => game.attach(socket));
+  io.on('connection', (socket) => {
+    // optional auth: a signed token in the handshake ties this socket to an account
+    const uid = verifyToken(socket.handshake.auth?.token);
+    if (uid !== null) {
+      const user = getUserById(uid);
+      if (user) {
+        socket.data.userId = user.id;
+        socket.data.accountName = user.username;
+        socket.data.accountAvatar = user.avatar;
+      }
+    }
+    game.attach(socket);
+  });
 
   return { httpServer, io };
 }

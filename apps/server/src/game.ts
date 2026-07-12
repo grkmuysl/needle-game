@@ -40,7 +40,7 @@ import {
   type UseJokerCardPayload,
   type MoveNeedlePayload,
 } from '@needle/shared';
-import { getEnabledConcepts } from './db';
+import { getEnabledConcepts, recordMatch } from './db';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 const INTRO_MS = Number(process.env.NEEDLE_INTRO_MS) || 5000; // role reveal + wheel animation window
@@ -195,7 +195,11 @@ export class GameServer {
   }
 
   private createRoom(socket: Socket, payload: CreateRoomPayload): void {
-    const name = (payload?.hostDisplayName ?? '').trim().slice(0, GAME_LIMITS.maxDisplayNameLength);
+    // logged-in users always play under their account identity; guests type a name
+    const userId: number | null = socket.data.userId ?? null;
+    const name = userId
+      ? (socket.data.accountName as string)
+      : (payload?.hostDisplayName ?? '').trim().slice(0, GAME_LIMITS.maxDisplayNameLength);
     if (!name) return this.error(socket, 'invalid_name', 'Bir isim girmelisin.');
 
     let roomCode = '';
@@ -213,8 +217,9 @@ export class GameServer {
       isHost: true,
       teamId: 'team_red',
       connected: true,
-      avatar: this.sanitizeAvatar(payload?.avatar) ?? AVATARS[0],
+      avatar: userId ? (socket.data.accountAvatar as string) : this.sanitizeAvatar(payload?.avatar) ?? AVATARS[0],
       score: 0,
+      userId,
     };
 
     const room: ServerRoom = {
@@ -248,7 +253,10 @@ export class GameServer {
 
   private joinRoom(socket: Socket, payload: JoinRoomPayload): void {
     const roomCode = (payload?.roomCode ?? '').trim().toUpperCase();
-    const name = (payload?.displayName ?? '').trim().slice(0, GAME_LIMITS.maxDisplayNameLength);
+    const userId: number | null = socket.data.userId ?? null;
+    const name = userId
+      ? (socket.data.accountName as string)
+      : (payload?.displayName ?? '').trim().slice(0, GAME_LIMITS.maxDisplayNameLength);
     const room = this.rooms.get(roomCode);
 
     if (!room) return this.error(socket, 'room_not_found', 'Bu kodla bir oda bulunamadı.');
@@ -268,10 +276,11 @@ export class GameServer {
     const assignedTeamId = candidates[randomInt(candidates.length)].id;
 
     const usedAvatars = new Set(room.state.players.map((p) => p.avatar));
-    const avatar =
-      this.sanitizeAvatar(payload?.avatar) ??
-      AVATARS.find((a) => !usedAvatars.has(a)) ??
-      AVATARS[randomInt(AVATARS.length)];
+    const avatar = userId
+      ? (socket.data.accountAvatar as string)
+      : this.sanitizeAvatar(payload?.avatar) ??
+        AVATARS.find((a) => !usedAvatars.has(a)) ??
+        AVATARS[randomInt(AVATARS.length)];
 
     const player: Player = {
       id: randomUUID(),
@@ -281,6 +290,7 @@ export class GameServer {
       connected: true,
       avatar,
       score: 0,
+      userId,
     };
     room.state.players.push(player);
     room.sockets.set(player.id, socket.id);
@@ -880,6 +890,7 @@ export class GameServer {
       room.state.roundHistory.push(current);
       room.state.currentRound = null;
       room.state.status = 'game_over';
+      this.recordGameResults(room);
       this.broadcastState(room);
       return;
     }
@@ -970,10 +981,42 @@ export class GameServer {
       room.state.roundHistory.push(round);
       room.state.currentRound = null;
       room.state.status = 'game_over';
+      this.recordGameResults(room);
       this.broadcastState(room);
       return;
     }
     this.startRound(room, round.roundNumber + 1);
+  }
+
+  /** On game over, roll each registered player's result into their account stats + history. */
+  private recordGameResults(room: ServerRoom): void {
+    const { players, teams, settings } = room.state;
+    const registered = players.filter((p) => p.userId != null);
+    if (registered.length === 0) return;
+    const headcount = players.length;
+
+    if (settings.gameMode === 'solo') {
+      const maxScore = Math.max(0, ...players.map((p) => p.score));
+      for (const p of registered) {
+        recordMatch(p.userId!, {
+          gameMode: 'solo',
+          won: maxScore > 0 && p.score === maxScore,
+          score: p.score,
+          players: headcount,
+        });
+      }
+    } else {
+      const maxTeam = Math.max(...teams.map((t) => t.score));
+      for (const p of registered) {
+        const team = teams.find((t) => t.id === p.teamId);
+        recordMatch(p.userId!, {
+          gameMode: 'teams',
+          won: team != null && team.score === maxTeam,
+          score: team?.score ?? 0,
+          players: headcount,
+        });
+      }
+    }
   }
 
   // ---- jokers & chat ----

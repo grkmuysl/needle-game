@@ -16,6 +16,8 @@ import {
   type ClientRoomState,
   type RoundResultPayload,
   type AgentVoteResultPayload,
+  type AuthResponse,
+  type ProfileResponse,
 } from '@needle/shared';
 import { createApp } from '../src/index';
 
@@ -705,6 +707,72 @@ async function main(): Promise<void> {
     assert(finalState.teams.find((t) => t.id === mrTeam6)!.score === mrScoreBeforePenalty - 1, "the −1 penalty is applied to the agent's team score");
     for (const c of cls) assert(c.leaks.length === 0, `${c.name}: no agent/target leak before reveal`);
     cls.forEach((c) => c.socket.disconnect());
+  }
+
+  console.log('\n— Account system —');
+  {
+    const jsonHeaders = { 'content-type': 'application/json' };
+    const reg = (username: string, password: string) =>
+      fetch(`${url}/api/auth/register`, { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ username, password }) });
+
+    const rA = await reg('AliceAcct', 'secret123');
+    assert(rA.status === 201, 'register returns 201');
+    const aAuth = (await rA.json()) as AuthResponse;
+    assert(!!aAuth.token && aAuth.user.username === 'AliceAcct' && aAuth.user.gamesPlayed === 0, 'register returns token + fresh profile');
+
+    assert((await reg('aliceacct', 'other123')).status === 409, 'duplicate username (case-insensitive) rejected');
+    assert((await reg('ab', 'secret123')).status === 400, 'too-short username rejected');
+    assert((await reg('Charlie', '123')).status === 400, 'too-short password rejected');
+
+    const bAuth = (await (await reg('BobAcct', 'secret123')).json()) as AuthResponse;
+
+    const badLogin = await fetch(`${url}/api/auth/login`, { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ username: 'AliceAcct', password: 'wrong' }) });
+    assert(badLogin.status === 401, 'wrong password rejected on login');
+    const goodLogin = await fetch(`${url}/api/auth/login`, { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ username: 'aliceacct', password: 'secret123' }) });
+    assert(goodLogin.status === 200, 'login succeeds (case-insensitive username)');
+
+    assert((await fetch(`${url}/api/auth/me`)).status === 401, '/me without a token → 401');
+    assert((await fetch(`${url}/api/auth/me`, { headers: { authorization: 'Bearer not.a.token' } })).status === 401, '/me with a bad token → 401');
+    const meA0 = (await (await fetch(`${url}/api/auth/me`, { headers: { authorization: `Bearer ${aAuth.token}` } })).json()) as ProfileResponse;
+    assert(meA0.user.username === 'AliceAcct' && meA0.recentMatches.length === 0, '/me returns the profile + empty history');
+
+    // logged-in play → the game is recorded against the account on game over
+    const aSock = connect(url, { transports: ['websocket'], auth: { token: aAuth.token } });
+    const bSock = connect(url, { transports: ['websocket'], auth: { token: bAuth.token } });
+    const gSock = connect(url, { transports: ['websocket'] }); // a guest, no account
+    const created = await new Promise<{ roomCode: string; roomState: ClientRoomState }>((resolve) => {
+      aSock.once(EVENTS.ROOM_CREATED, resolve);
+      aSock.emit(EVENTS.CREATE_ROOM, { hostDisplayName: 'ignored', settings: { ...DEFAULT_SETTINGS, agentRoleEnabled: false }, avatar: '🦄' });
+    });
+    assert(
+      created.roomState.players[0].displayName === 'AliceAcct' && created.roomState.players[0].userId != null,
+      'logged-in host plays under the account name + id (ignoring the sent name)',
+    );
+    const rc = created.roomCode;
+    for (const [sock, nm] of [[bSock, 'ignored2'], [gSock, 'Guesty']] as const) {
+      await new Promise<void>((resolve) => {
+        sock.once(EVENTS.ROOM_JOINED, () => resolve());
+        sock.emit(EVENTS.JOIN_ROOM, { roomCode: rc, displayName: nm, avatar: '🎲' });
+      });
+    }
+
+    await new Promise<void>((resolve) => {
+      aSock.once(EVENTS.ROUND_STARTED, () => resolve());
+      aSock.emit(EVENTS.START_GAME, { roomCode: rc });
+    });
+    for (let i = 0; i < 12; i++) {
+      const st = await new Promise<ClientRoomState>((resolve) => {
+        aSock.once(EVENTS.ROOM_STATE_UPDATE, ({ roomState }: { roomState: ClientRoomState }) => resolve(roomState));
+        aSock.emit(EVENTS.SKIP_ROUND, { roomCode: rc });
+      });
+      if (st.status === 'game_over') break;
+    }
+    const meA1 = (await (await fetch(`${url}/api/auth/me`, { headers: { authorization: `Bearer ${aAuth.token}` } })).json()) as ProfileResponse;
+    assert(meA1.user.gamesPlayed === 1, `game recorded to the host account (gamesPlayed=${meA1.user.gamesPlayed})`);
+    assert(meA1.recentMatches.length === 1 && meA1.recentMatches[0].players === 3, 'a match-history row is written with the right headcount');
+    const meB1 = (await (await fetch(`${url}/api/auth/me`, { headers: { authorization: `Bearer ${bAuth.token}` } })).json()) as ProfileResponse;
+    assert(meB1.user.gamesPlayed === 1, "the teammate's account also recorded the game");
+    [aSock, bSock, gSock].forEach((s) => s.disconnect());
   }
 
   console.log('\n— Security audit (§6) —');

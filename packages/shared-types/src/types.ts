@@ -47,6 +47,8 @@ export interface Player {
   avatar: string; // emoji avatar picked at join time
   /** individual running score — used in 'solo' game mode (teams hold the score otherwise) */
   score: number;
+  /** registered account id, or null for guests (drives the ✓ badge + stat recording) */
+  userId: number | null;
 }
 
 /** One player's locked-in guess in solo mode (server-only until the reveal). */
