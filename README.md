@@ -100,6 +100,16 @@ katılır. İsteyen **kayıt olup giriş** yaparak kalıcı profil + istatistik 
   `users` + `match_history` tablolarına işlenir.
 - **Profil:** landing'de "📊 Profil" — oynanan oyun, galibiyet, kazanma oranı,
   toplam puan ve son maçlar.
+- **✓ rozeti:** kayıtlı oyuncular lobide ve skor tablolarında isimlerinin
+  yanında yeşil bir ✓ taşır (web + mobil).
+
+## Sesler
+
+Web istemcisinde WebAudio ile sentezlenen küçük efektler vardır (ses dosyası
+yok): joker çarkı tıkırtısı + ding, ibre kilidi, tur sonucu (halkaya göre) ve
+oyun sonu fanfarı. Sağ üstteki 🔊/🔇 butonu sesi kapatır; tercih
+`localStorage`'da saklanır. Mobil host uygulamasında ses yoktur (ek native
+bağımlılık gerektirir).
 
 ## Soru Havuzu ve Yönetimi
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AVATARS,
   AUTH_LIMITS,
@@ -12,6 +12,7 @@ import {
 } from '@needle/shared';
 import { useGame, type GameClient, SERVER_URL } from './useGame';
 import { useAuth, type AuthClient } from './useAuth';
+import { isMuted, setMuted, playFanfare, playLock, playResult } from './sounds';
 import { Dial } from './components/Dial';
 import {
   ChatPanel,
@@ -40,12 +41,14 @@ export default function App() {
   const auth = useAuth();
   const game = useGame(auth.token);
   const { room } = game;
+  useGameSounds(game);
 
   return (
     <div className="app">
       <div className="brand">
         🎯 The Needle
         <small>SOSYAL PARTİ OYUNU</small>
+        <MuteButton />
       </div>
       {!game.connected && <div className="card muted">Sunucuya bağlanılıyor…</div>}
       {game.connected && !room && <JoinScreen game={game} auth={auth} />}
@@ -73,6 +76,48 @@ export default function App() {
         ))}
       {game.error && <div className="error-toast">{game.error}</div>}
     </div>
+  );
+}
+
+// ---- sounds ----
+
+/** fire the synth effects on game-state transitions (lock, reveal, game over) */
+function useGameSounds(game: GameClient) {
+  const status = game.room?.status;
+  const lockedPos = game.room?.currentRound?.lockedNeedlePosition ?? null;
+  const { lastResult } = game;
+
+  const prevLocked = useRef<number | null>(null);
+  useEffect(() => {
+    if (lockedPos !== null && prevLocked.current === null) playLock();
+    prevLocked.current = lockedPos;
+  }, [lockedPos]);
+
+  const prevResult = useRef(lastResult);
+  useEffect(() => {
+    if (lastResult && lastResult !== prevResult.current && lastResult.ringLabel) {
+      playResult(lastResult.ringLabel);
+    }
+    prevResult.current = lastResult;
+  }, [lastResult]);
+
+  const prevStatus = useRef(status);
+  useEffect(() => {
+    if (status === 'game_over' && prevStatus.current !== 'game_over') playFanfare();
+    prevStatus.current = status;
+  }, [status]);
+}
+
+function MuteButton() {
+  const [muted, setMutedState] = useState(isMuted);
+  const toggle = () => {
+    setMuted(!muted);
+    setMutedState(!muted);
+  };
+  return (
+    <button className="mute-btn" title={muted ? 'Sesi aç' : 'Sesi kapat'} onClick={toggle}>
+      {muted ? '🔇' : '🔊'}
+    </button>
   );
 }
 
@@ -565,6 +610,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
                 <div key={p.id} className={`player-chip${p.connected ? '' : ' disconnected'}`}>
                   <span className="avatar">{p.avatar}</span>
                   {p.displayName}
+                  {p.userId != null && <span className="verified" title="Kayıtlı oyuncu">✓</span>}
                   {p.isHost && <span className="host-star">★</span>}
                 </div>
               ))}
@@ -594,6 +640,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
                       <div key={p.id} className={`player-chip ${p.teamId ?? ''}${p.connected ? '' : ' disconnected'}`}>
                         <span className="avatar">{p.avatar}</span>
                         {p.displayName}
+                        {p.userId != null && <span className="verified" title="Kayıtlı oyuncu">✓</span>}
                         {p.isHost && <span className="host-star">★</span>}
                       </div>
                     ))}
@@ -814,7 +861,7 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
           <p>İpucuna göre kendi tahminini yap. Hedefe en yakın olan 2× puan kapar!</p>
         </div>
       ) : game.myRole === 'agent' ? (
-        <div className="role-card spy">
+        <div className="role-card agent">
           <div className="big">🕵️</div>
           <h3>Sen AJANsın</h3>
           <p>
@@ -1355,13 +1402,13 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
         </div>
       )}
       {!voting && room.settings.agentRoleEnabled && (
-        <div className="spy-reveal">
+        <div className="agent-reveal">
           {voteResult ? (
             <div>
               <div>
                 🕵️ Ajan: <strong>{revealedAgent?.avatar} {revealedAgent?.displayName}</strong> idi!
               </div>
-              <div className="spy-vote-outcome">
+              <div className="agent-vote-outcome">
                 {voteResult.correct
                   ? `✅ ${voter?.displayName} ajanı buldu! Rakip takıma +1, ${mrTeam?.name} takımına −1.`
                   : voteResult.suspectId

@@ -10,6 +10,7 @@ import {
   type Player,
   type Team,
 } from '@needle/shared';
+import { playWheel } from '../sounds';
 
 // ---- countdown timer with decay indicator (§2.7) ----
 
@@ -112,8 +113,9 @@ export function JokerWheel({ cardId, seed }: { cardId: JokerCardId; seed: string
 
   useEffect(() => {
     const t = setTimeout(() => setOffset(finalIndex * ITEM), 60);
+    playWheel(duration);
     return () => clearTimeout(t);
-  }, [finalIndex]);
+  }, [finalIndex, duration]);
 
   const card = JOKER_CARDS[cardId];
   return (
@@ -198,6 +200,7 @@ export function PlayerScoreboard({ players, meId }: { players: Player[]; meId: s
           <span className="avatar">{p.avatar}</span>
           <span className="pname">
             {p.displayName}
+            {p.userId != null && <span className="verified" title="Kayıtlı oyuncu">✓</span>}
             {p.id === meId && ' (sen)'}
             {!p.connected && ' 💤'}
           </span>

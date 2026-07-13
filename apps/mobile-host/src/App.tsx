@@ -401,6 +401,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
                   <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
                   <Text style={{ fontWeight: '800', color: COLORS.ink }}>
                     {p.displayName}
+                    {p.userId != null ? ' ✓' : ''}
                     {p.isHost ? ' ★' : ''}
                   </Text>
                 </View>
@@ -435,6 +436,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
                         <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
                         <Text style={{ fontWeight: '800', color: COLORS.ink }}>
                           {p.displayName}
+                          {p.userId != null ? ' ✓' : ''}
                           {p.isHost ? ' ★' : ''}
                         </Text>
                       </View>
