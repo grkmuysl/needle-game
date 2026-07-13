@@ -97,41 +97,62 @@ export function ChatPanel({
 
 // ---- shared synced joker wheel (§2.6) ----
 
+const WHEEL_SLICE_COLORS = ['#ffd23f', '#ff9f1c', '#48cae4', '#2ec4b6', '#b249f8', '#ff8fa3'];
+
 export function JokerWheel({ cardId, seed }: { cardId: JokerCardId; seed: string }) {
-  const [offset, setOffset] = useState(0);
-  const ITEM = 92;
+  const [angle, setAngle] = useState(0);
+  const [done, setDone] = useState(false);
+  const slice = 360 / JOKER_CARD_IDS.length;
 
   // deterministic from the server seed → every teammate sees the identical spin
-  const { strip, finalIndex, duration } = useMemo(() => {
+  const { finalAngle, duration } = useMemo(() => {
     const seedNum = parseInt(seed.slice(0, 8), 16) || 1;
-    const loops = 3 + (seedNum % 3);
-    const strip: JokerCardId[] = [];
-    for (let i = 0; i < loops; i++) strip.push(...JOKER_CARD_IDS);
-    strip.push(cardId);
-    return { strip, finalIndex: strip.length - 1, duration: 2200 + (seedNum % 800) };
-  }, [cardId, seed]);
+    const loops = 4 + (seedNum % 3);
+    const index = Math.max(0, JOKER_CARD_IDS.indexOf(cardId));
+    // spin clockwise until the chosen slice's midpoint lands under the top pointer
+    return { finalAngle: 360 * loops - (index * slice + slice / 2), duration: 2600 + (seedNum % 900) };
+  }, [cardId, seed, slice]);
 
   useEffect(() => {
-    const t = setTimeout(() => setOffset(finalIndex * ITEM), 60);
+    const t = setTimeout(() => setAngle(finalAngle), 60);
+    const t2 = setTimeout(() => setDone(true), finalAngle > 0 ? duration + 200 : 0);
     playWheel(duration);
-    return () => clearTimeout(t);
-  }, [finalIndex, duration]);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(t2);
+    };
+  }, [finalAngle, duration]);
 
   const card = JOKER_CARDS[cardId];
+  const gradient = JOKER_CARD_IDS.map(
+    (_, i) => `${WHEEL_SLICE_COLORS[i % WHEEL_SLICE_COLORS.length]} ${i * slice}deg ${(i + 1) * slice}deg`,
+  ).join(', ');
+
   return (
     <div className="wheel-overlay">
-      <strong>🎰 Joker Çarkı dönüyor…</strong>
-      <div className="wheel-window">
+      <strong className={done ? 'wheel-won' : ''}>
+        {done ? `${card.emoji} ${card.name}!` : '🎰 Joker Çarkı dönüyor…'}
+      </strong>
+      <div className="spin-wheel-box">
+        <div className="spin-pointer" />
         <div
-          className="wheel-strip"
-          style={{ transform: `translateY(-${offset}px)`, transition: `transform ${duration}ms cubic-bezier(0.15, 0.85, 0.25, 1)` }}
+          className="spin-wheel"
+          style={{
+            background: `conic-gradient(${gradient})`,
+            transform: `rotate(${angle}deg)`,
+            transition: angle > 0 ? `transform ${duration}ms cubic-bezier(0.12, 0.8, 0.2, 1)` : undefined,
+          }}
         >
-          {strip.map((id, i) => (
-            <div key={i} className="wheel-item">
-              <span className="emoji">{JOKER_CARDS[id].emoji}</span>
-              <span>{JOKER_CARDS[id].name}</span>
-            </div>
+          {JOKER_CARD_IDS.map((id, i) => (
+            <span
+              key={id}
+              className="spin-emoji"
+              style={{ transform: `translate(-50%, -50%) rotate(${i * slice + slice / 2}deg) translateY(-64px)` }}
+            >
+              {JOKER_CARDS[id].emoji}
+            </span>
           ))}
+          <div className="spin-hub">🎰</div>
         </div>
       </div>
       <div className="muted">{card.description}</div>

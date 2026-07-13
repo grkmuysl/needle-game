@@ -113,43 +113,66 @@ export function ChatPanel({
 
 // ---- synced joker wheel (§2.6) ----
 
-const WHEEL_ITEM = 92;
+
+const WHEEL_SLICE_COLORS = ['#ffd23f', '#ff9f1c', '#48cae4', '#2ec4b6', '#b249f8', '#ff8fa3'];
 
 export function JokerWheel({ cardId, seed }: { cardId: JokerCardId; seed: string }) {
-  const translateY = useRef(new Animated.Value(0)).current;
+  const spin = useRef(new Animated.Value(0)).current;
+  const [done, setDone] = useState(false);
+  const slice = 360 / JOKER_CARD_IDS.length;
 
-  const { strip, finalIndex, duration } = useMemo(() => {
+  // deterministic from the server seed → every teammate sees the identical spin
+  const { finalAngle, duration } = useMemo(() => {
     const seedNum = parseInt(seed.slice(0, 8), 16) || 1;
-    const loops = 3 + (seedNum % 3);
-    const items: JokerCardId[] = [];
-    for (let i = 0; i < loops; i++) items.push(...JOKER_CARD_IDS);
-    items.push(cardId);
-    return { strip: items, finalIndex: items.length - 1, duration: 2200 + (seedNum % 800) };
-  }, [cardId, seed]);
+    const loops = 4 + (seedNum % 3);
+    const index = Math.max(0, JOKER_CARD_IDS.indexOf(cardId));
+    // spin clockwise until the chosen slice's midpoint lands under the top pointer
+    return { finalAngle: 360 * loops - (index * slice + slice / 2), duration: 2600 + (seedNum % 900) };
+  }, [cardId, seed, slice]);
 
   useEffect(() => {
-    Animated.timing(translateY, {
-      toValue: -finalIndex * WHEEL_ITEM,
+    Animated.timing(spin, {
+      toValue: finalAngle,
       duration,
-      easing: Easing.out(Easing.cubic),
+      easing: Easing.bezier(0.12, 0.8, 0.2, 1),
       useNativeDriver: true,
-    }).start();
-  }, [finalIndex, duration, translateY]);
+    }).start(() => setDone(true));
+  }, [finalAngle, duration, spin]);
+
+  const rotate = spin.interpolate({ inputRange: [0, 360], outputRange: ['0deg', '360deg'] });
+  const card = JOKER_CARDS[cardId];
 
   return (
     <View style={s.wheelCard}>
-      <Text style={s.wheelTitle}>🎰 Joker Çarkı dönüyor…</Text>
-      <View style={s.wheelWindow}>
-        <Animated.View style={{ transform: [{ translateY }] }}>
-          {strip.map((id, i) => (
-            <View key={i} style={s.wheelItem}>
-              <Text style={{ fontSize: 34 }}>{JOKER_CARDS[id].emoji}</Text>
-              <Text style={{ fontWeight: '900', color: COLORS.ink }}>{JOKER_CARDS[id].name}</Text>
+      <Text style={s.wheelTitle}>{done ? `${card.emoji} ${card.name}!` : '🎰 Joker Çarkı dönüyor…'}</Text>
+      <View style={s.spinBox}>
+        <View style={s.spinPointer} />
+        <Animated.View style={[s.spinWheel, { transform: [{ rotate }] }]}>
+          {/* slice wedges are hard without SVG — colored chips behind each emoji instead */}
+          {[0, 60, 120].map((deg) => (
+            <View key={deg} style={[s.spinDivider, { transform: [{ rotate: `${deg}deg` }] }]} />
+          ))}
+          {JOKER_CARD_IDS.map((id, i) => (
+            <View key={id} style={s.spinEmojiLayer} pointerEvents="none">
+              <View
+                style={[
+                  s.spinChip,
+                  {
+                    backgroundColor: WHEEL_SLICE_COLORS[i % WHEEL_SLICE_COLORS.length],
+                    transform: [{ rotate: `${i * slice + slice / 2}deg` }, { translateY: -62 }],
+                  },
+                ]}
+              >
+                <Text style={{ fontSize: 22 }}>{JOKER_CARDS[id].emoji}</Text>
+              </View>
             </View>
           ))}
+          <View style={s.spinHub}>
+            <Text style={{ fontSize: 22 }}>🎰</Text>
+          </View>
         </Animated.View>
       </View>
-      <Text style={s.muted}>{JOKER_CARDS[cardId].description}</Text>
+      <Text style={s.muted}>{card.description}</Text>
     </View>
   );
 }
@@ -316,15 +339,63 @@ const s = StyleSheet.create({
     elevation: 6,
   },
   wheelTitle: { fontWeight: '900', color: COLORS.ink, marginBottom: 8 },
-  wheelWindow: {
-    height: WHEEL_ITEM,
-    overflow: 'hidden',
-    borderRadius: 14,
-    backgroundColor: '#f2eefe',
-    alignSelf: 'stretch',
-    marginBottom: 8,
+  spinBox: { alignItems: 'center', paddingTop: 10, marginBottom: 10 },
+  spinPointer: {
+    position: 'absolute',
+    top: 0,
+    zIndex: 2,
+    borderLeftWidth: 12,
+    borderRightWidth: 12,
+    borderTopWidth: 18,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: COLORS.ink,
   },
-  wheelItem: { height: WHEEL_ITEM, alignItems: 'center', justifyContent: 'center' },
+  spinWheel: {
+    width: 200,
+    height: 200,
+    borderRadius: 100,
+    backgroundColor: '#f2eefe',
+    borderWidth: 7,
+    borderColor: '#fff',
+    elevation: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  spinDivider: {
+    position: 'absolute',
+    width: 2,
+    height: 186,
+    backgroundColor: 'rgba(45, 35, 80, 0.15)',
+    borderRadius: 1,
+  },
+  spinEmojiLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  spinChip: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#fff',
+  },
+  spinHub: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#fff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 4,
+  },
   jokerBadge: {
     flexDirection: 'row',
     alignItems: 'center',

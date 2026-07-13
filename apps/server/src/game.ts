@@ -437,6 +437,7 @@ export class GameServer {
     // Joker wheel: server picks the result now, clients replay the same seeded spin (§2.6).
     // Each team only draws cards it can actually use: the Mind Reader's (guessing) team
     // gets 'mind_reader' cards, the watching team gets 'opposing' cards — no dead cards.
+    const wheelSpins: { memberId: string; teamId: string; cardId: JokerCardId; animationSeed: string }[] = [];
     if (room.state.settings.jokerCardsEnabled && !solo) {
       for (const team of room.state.teams) {
         const members = room.state.players.filter((p) => p.teamId === team.id);
@@ -446,9 +447,7 @@ export class GameServer {
         const cardId: JokerCardId = pool[randomInt(pool.length)];
         round.activeJokerCards.push({ teamId: team.id, cardId, used: false });
         const animationSeed = randomBytes(8).toString('hex');
-        for (const member of members) {
-          this.socketOf(room, member.id)?.emit(EVENTS.WHEEL_SPIN_RESULT, { teamId: team.id, cardId, animationSeed });
-        }
+        for (const member of members) wheelSpins.push({ memberId: member.id, teamId: team.id, cardId, animationSeed });
       }
     }
 
@@ -461,6 +460,16 @@ export class GameServer {
       conceptRightLabel: concept.right,
       mindReaderPlayerId,
     });
+
+    // wheel results must go out AFTER ROUND_STARTED: clients wipe per-round state
+    // (including the wheel) when the round starts, so the reverse order eats the spin
+    for (const spin of wheelSpins) {
+      this.socketOf(room, spin.memberId)?.emit(EVENTS.WHEEL_SPIN_RESULT, {
+        teamId: spin.teamId,
+        cardId: spin.cardId,
+        animationSeed: spin.animationSeed,
+      });
+    }
 
     // Private payloads — targeted sockets only, never the room broadcast (§6).
     // In manual target mode the Mind Reader will place the target with their clue,
