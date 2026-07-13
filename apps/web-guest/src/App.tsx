@@ -462,8 +462,20 @@ function ProfileModal({ auth, onClose }: { auth: AuthClient; onClose: () => void
 
 // ---- lobby ----
 
+const PACK_EMOJI: Record<string, string> = {
+  Genel: '🌍',
+  Kişilik: '🎭',
+  'Pop Kültür': '🎬',
+  'Günlük Hayat': '☕',
+  Tartışmalı: '🔥',
+  'Yeme & İçme': '🍕',
+  'Aşk & İlişkiler': '💘',
+  Absürt: '🤪',
+};
+
 function PackPicker({ game, room, isHost }: { game: GameClient; room: ClientRoomState; isHost: boolean }) {
   const [packs, setPacks] = useState<{ name: string; enabled: number }[]>([]);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     fetch(`${SERVER_URL}/api/public/categories`)
       .then((r) => r.json())
@@ -473,31 +485,60 @@ function PackPicker({ game, room, isHost }: { game: GameClient; room: ClientRoom
 
   const selected = room.settings.categories;
   const allOn = selected.length === 0;
-
-  if (!isHost) {
-    return <strong>{allOn ? 'TÜM PAKETLER' : `${selected.length} PAKET`}</strong>;
-  }
+  const summary = allOn ? 'Tüm paketler' : `${selected.length} paket seçili`;
 
   const toggle = (name: string) => {
+    if (!isHost) return;
     const next = selected.includes(name) ? selected.filter((c) => c !== name) : [...selected, name];
     game.actions.updateSettings({ categories: next });
   };
 
   return (
-    <div className="pack-chips">
-      <button className={allOn ? 'active' : ''} onClick={() => game.actions.updateSettings({ categories: [] })}>
-        Tümü
+    <>
+      <button className="pack-open-btn" onClick={() => setOpen(true)}>
+        {summary} ▾
       </button>
-      {packs.map((p) => (
-        <button
-          key={p.name}
-          className={!allOn && selected.includes(p.name) ? 'active' : ''}
-          onClick={() => toggle(p.name)}
-        >
-          {p.name} ({p.enabled})
-        </button>
-      ))}
-    </div>
+      {open && (
+        <div className="modal-backdrop" onClick={() => setOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>📚 Soru Paketleri</h2>
+            <p className="muted" style={{ textAlign: 'center' }}>
+              {isHost
+                ? 'Hangi paketlerden soru geleceğini seç. Seçim yapılmazsa hepsi kullanılır.'
+                : 'Paketleri oda sahibi seçer — burada hangi paketlerin açık olduğunu görebilirsin.'}
+            </p>
+            <div
+              className={`pack-row all${allOn ? ' on' : ''}${isHost ? '' : ' readonly'}`}
+              onClick={() => isHost && game.actions.updateSettings({ categories: [] })}
+            >
+              <span className="pack-emoji">✨</span>
+              <div className="pack-name">Tüm Paketler</div>
+              <span className="pack-check">{allOn ? '✓' : ''}</span>
+            </div>
+            {packs.map((p) => {
+              const on = allOn || selected.includes(p.name);
+              return (
+                <div
+                  key={p.name}
+                  className={`pack-row${on ? ' on' : ''}${isHost ? '' : ' readonly'}`}
+                  onClick={() => toggle(p.name)}
+                >
+                  <span className="pack-emoji">{PACK_EMOJI[p.name] ?? '📦'}</span>
+                  <div className="pack-name">
+                    {p.name}
+                    <span className="pack-count">{p.enabled} soru</span>
+                  </div>
+                  <span className="pack-check">{on ? '✓' : ''}</span>
+                </div>
+              );
+            })}
+            <button className="btn" onClick={() => setOpen(false)}>
+              Kapat
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

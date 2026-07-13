@@ -104,9 +104,11 @@ katılır. İsteyen **kayıt olup giriş** yaparak kalıcı profil + istatistik 
 ## Soru Havuzu ve Yönetimi
 
 Kavram kartları artık SQLite'ta yaşar (Node'un yerleşik `node:sqlite` modülü,
-ek bağımlılık yok). İlk çalıştırmada paketle gelen desteyle tohumlanır; her
-oda/deste karışında **aktif** sorular veritabanından taze okunur — sunucu
-yeniden başlatılmadan soru ekleyip çıkarabilirsin.
+ek bağımlılık yok). Her açılışta paketle gelen destede olup veritabanında
+bulunmayan kartlar eklenir (etikete göre eşleşir) — koda yeni kart eklemek
+mevcut veritabanlarına da ulaşır. Her oda/deste karışında **aktif** sorular
+veritabanından taze okunur — sunucu yeniden başlatılmadan soru ekleyip
+çıkarabilirsin.
 
 - **Yönetim sayfası:** `https://<sunucu>/admin` — yönetici anahtarıyla girilir;
   soru ekleme, düzenleme, açma/kapatma, silme ve **kategori (paket)** atama
@@ -118,11 +120,12 @@ yeniden başlatılmadan soru ekleyip çıkarabilirsin.
   paket adlarını ve aktif soru sayılarını döner; host'un oda kurarken paket
   seçmesi için kullanılır (CORS açık, ayrı-host web istemcisi de okuyabilir).
 - **Kategoriler (paketler):** her sorunun bir `category` alanı vardır (varsayılan
-  `Genel`). Tohum kartlar 5 pakete dağılır (Genel, Kişilik, Pop Kültür, Günlük
-  Hayat, Tartışmalı). Kategorisiz eski veritabanları açılışta otomatik göç ederek
-  bu paketleri geri alır (yalnızca varsayılan kategorideki, paketle eşleşen satırlar
-  güncellenir — elle yapılan atamalar korunur). Host lobide hangi paketlerden soru
-  geleceğini seçer; seçim yapılmazsa **tüm** paketler kullanılır.
+  `Genel`). Tohum kartlar 8 pakete dağılır (Genel, Kişilik, Pop Kültür, Günlük
+  Hayat, Tartışmalı, Yeme & İçme, Aşk & İlişkiler, Absürt). Kategorisiz eski
+  veritabanları açılışta otomatik göç ederek bu paketleri geri alır (yalnızca
+  varsayılan kategorideki, paketle eşleşen satırlar güncellenir — elle yapılan
+  atamalar korunur). Host lobide **📚 Soru Paketleri** modalından hangi paketlerden
+  soru geleceğini seçer; seçim yapılmazsa **tüm** paketler kullanılır.
 - **Kalıcılık:** `DB_PATH` env değişkeni (Railway'de `/data/needle.db`,
   kalıcı volume'da; yerelde `apps/server/data/needle.db`; testlerde `:memory:`).
 - Oda/tur durumu bilinçli olarak bellekte kalır — veritabanı yalnızca soru

@@ -1,9 +1,10 @@
-/** Two self-playing guest bots for manual UI verification. Usage: tsx bots.ts <ROOMCODE> [serverUrl] */
+/** Self-playing guest bots for manual UI verification. Usage: tsx bots.ts <ROOMCODE> [serverUrl] [count=2] */
 import { io, type Socket } from 'socket.io-client';
 
 const ROOM = process.argv[2];
 if (!ROOM) throw new Error('room code required');
 const URL = process.argv[3] || 'http://localhost:3001';
+const COUNT = Math.min(7, Math.max(1, Number(process.argv[4]) || 2));
 
 function bot(name: string, lockDelayMs: number | null) {
   const s: Socket = io(URL, { transports: ['websocket'] });
@@ -80,6 +81,6 @@ function bot(name: string, lockDelayMs: number | null) {
   });
 }
 
-bot('AyşeBot', 12000); // this bot locks the needle 12s after the clue (when it may guess)
-bot('MehmetBot', null);
-console.log(`bots connecting to room ${ROOM}…`);
+const NAMES = ['AyşeBot', 'MehmetBot', 'ZeynepBot', 'CanBot', 'EceBot', 'DenizBot', 'MertBot'];
+NAMES.slice(0, COUNT).forEach((name, i) => bot(name, i === 0 ? 12000 : null)); // first bot locks the needle 12s after the clue
+console.log(`${COUNT} bot(s) connecting to room ${ROOM}…`);

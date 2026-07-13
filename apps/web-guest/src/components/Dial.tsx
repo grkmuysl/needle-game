@@ -70,7 +70,7 @@ export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked,
           </span>
         </div>
       </div>
-      <div style={{ height: 26 }} />
+      <div style={{ height: 34 }} />
       <div
         ref={trackRef}
         className={`dial-track${disabled ? ' disabled' : ''}`}
@@ -79,6 +79,7 @@ export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked,
         onPointerUp={handlePointer}
         onPointerCancel={handlePointer}
       >
+        <div className="dial-ticks" />
         {target != null && (
           <>
             <div className="target-zone outer" style={zone(rings.outer.maxDistance)} />
@@ -87,9 +88,15 @@ export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked,
             <div className="target-tick" style={{ left: `${target}%` }} />
           </>
         )}
-        {!hideNeedle && <div className={`dial-needle${locked ? ' locked' : ''}`} style={{ left: `${value}%` }} />}
+        {!hideNeedle && (
+          <div className={`dial-needle${locked ? ' locked' : ''}`} style={{ left: `${value}%` }}>
+            {showValue && <div className="needle-bubble">{value}</div>}
+            <div className="needle-knob" />
+          </div>
+        )}
       </div>
-      {showValue && <div className="dial-value">{value}</div>}
+      <div style={{ height: hideNeedle ? 8 : 26 }} />
+      {showValue && hideNeedle && <div className="dial-value">{value}</div>}
     </div>
   );
 }

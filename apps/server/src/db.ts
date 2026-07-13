@@ -56,13 +56,22 @@ export function initDb(): void {
     db.exec(`ALTER TABLE concepts ADD COLUMN category TEXT NOT NULL DEFAULT '${DEFAULT_CATEGORY}'`);
   }
 
-  // first run: seed from the bundled deck so the game is playable immediately
-  const { n } = db.prepare('SELECT COUNT(*) AS n FROM concepts').get() as { n: number };
-  if (n === 0) {
-    const insert = db.prepare('INSERT INTO concepts (left_label, right_label, category) VALUES (?, ?, ?)');
-    for (const card of CONCEPT_CARDS) insert.run(card.left, card.right, card.category ?? DEFAULT_CATEGORY);
-    console.log(`🃏 seeded ${CONCEPT_CARDS.length} concept cards into the database`);
+  // seed/top-up from the bundled deck: insert any bundled card the database
+  // doesn't have yet (matched by both labels), so shipping new cards in
+  // CONCEPT_CARDS also reaches databases that were seeded earlier.
+  const exists = db.prepare(
+    'SELECT COUNT(*) AS n FROM concepts WHERE left_label = ? AND right_label = ?',
+  );
+  const insert = db.prepare('INSERT INTO concepts (left_label, right_label, category) VALUES (?, ?, ?)');
+  let added = 0;
+  for (const card of CONCEPT_CARDS) {
+    const { n } = exists.get(card.left, card.right) as { n: number };
+    if (n === 0) {
+      insert.run(card.left, card.right, card.category ?? DEFAULT_CATEGORY);
+      added++;
+    }
   }
+  if (added > 0) console.log(`🃏 seeded ${added} bundled concept cards into the database`);
 
   // backfill packs for databases seeded before categories existed: only touch rows
   // still on the default category that match a bundled card, so any manual

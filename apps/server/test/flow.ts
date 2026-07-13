@@ -10,6 +10,7 @@ import { io as connect, type Socket } from 'socket.io-client';
 import {
   EVENTS,
   DEFAULT_SETTINGS,
+  CONCEPT_CARDS,
   JOKER_CARDS,
   computeRoundScore,
   ringForDistance,
@@ -198,7 +199,7 @@ async function main(): Promise<void> {
   await fetch(`${url}/api/concepts/${catQ.id}`, { method: 'DELETE', headers: adminHeaders });
 
   // end-to-end: a room restricted to one pack only ever draws concepts from it
-  const POP = ['En Kötü İcat', 'Kötü Süper Güç', 'Kötü Film Adı', 'Filmde Ölür'];
+  const POP = CONCEPT_CARDS.filter((c) => c.category === 'Pop Kültür').map((c) => c.left);
   const ph = connect(url, { transports: ['websocket'] });
   const pg1 = connect(url, { transports: ['websocket'] });
   const pg2 = connect(url, { transports: ['websocket'] });

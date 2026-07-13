@@ -306,8 +306,20 @@ function CreateRoomScreen({ game }: { game: GameClient }) {
 
 // ---- lobby (§7.2 Host-2) ----
 
+const PACK_EMOJI: Record<string, string> = {
+  Genel: '🌍',
+  Kişilik: '🎭',
+  'Pop Kültür': '🎬',
+  'Günlük Hayat': '☕',
+  Tartışmalı: '🔥',
+  'Yeme & İçme': '🍕',
+  'Aşk & İlişkiler': '💘',
+  Absürt: '🤪',
+};
+
 function MobilePackPicker({ game, room }: { game: GameClient; room: ClientRoomState }) {
   const [packs, setPacks] = useState<{ name: string; enabled: number }[]>([]);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     fetch(`${SERVER_URL}/api/public/categories`)
       .then((r) => r.json())
@@ -323,24 +335,47 @@ function MobilePackPicker({ game, room }: { game: GameClient; room: ClientRoomSt
   };
 
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      <TouchableOpacity
-        style={[s.timeChip, allOn && s.timeChipActive]}
-        onPress={() => game.actions.updateSettings({ categories: [] })}
-      >
-        <Text style={[s.timeChipText, allOn && { color: '#fff' }]}>Tümü</Text>
+    <>
+      <TouchableOpacity style={s.packOpenBtn} onPress={() => setOpen(true)}>
+        <Text style={s.packOpenBtnText}>{allOn ? 'Tüm paketler' : `${selected.length} paket seçili`} ▾</Text>
       </TouchableOpacity>
-      {packs.map((p) => {
-        const on = !allOn && selected.includes(p.name);
-        return (
-          <TouchableOpacity key={p.name} style={[s.timeChip, on && s.timeChipActive]} onPress={() => toggle(p.name)}>
-            <Text style={[s.timeChipText, on && { color: '#fff' }]}>
-              {p.name} ({p.enabled})
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <View style={s.modalBackdrop}>
+          <View style={s.modalCard}>
+            <Text style={s.h2}>📚 Soru Paketleri</Text>
+            <Text style={[s.muted, { textAlign: 'center', marginBottom: 10 }]}>
+              Hangi paketlerden soru geleceğini seç. Seçim yapılmazsa hepsi kullanılır.
             </Text>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
+            <TouchableOpacity
+              style={[s.packRow, s.packRowAll, allOn && s.packRowOn]}
+              onPress={() => game.actions.updateSettings({ categories: [] })}
+            >
+              <Text style={s.packEmoji}>✨</Text>
+              <Text style={[s.packName, { flex: 1 }]}>Tüm Paketler</Text>
+              <View style={[s.packCheck, allOn && s.packCheckOn]}>
+                <Text style={s.packCheckText}>{allOn ? '✓' : ''}</Text>
+              </View>
+            </TouchableOpacity>
+            {packs.map((p) => {
+              const on = allOn || selected.includes(p.name);
+              return (
+                <TouchableOpacity key={p.name} style={[s.packRow, on && s.packRowOn]} onPress={() => toggle(p.name)}>
+                  <Text style={s.packEmoji}>{PACK_EMOJI[p.name] ?? '📦'}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.packName}>{p.name}</Text>
+                    <Text style={s.packCount}>{p.enabled} soru</Text>
+                  </View>
+                  <View style={[s.packCheck, on && s.packCheckOn]}>
+                    <Text style={s.packCheckText}>{on ? '✓' : ''}</Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+            <BigButton label="Kapat" onPress={() => setOpen(false)} />
+          </View>
+        </View>
+      </Modal>
+    </>
   );
 }
 
@@ -1248,6 +1283,35 @@ const s = StyleSheet.create({
   },
   timeChipActive: { backgroundColor: COLORS.ink },
   timeChipText: { fontWeight: '800', color: COLORS.inkSoft },
+  packOpenBtn: { borderRadius: 999, paddingVertical: 8, paddingHorizontal: 14, backgroundColor: COLORS.ink },
+  packOpenBtnText: { fontWeight: '800', color: '#fff', fontSize: 13 },
+  packRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 3,
+    borderColor: '#e4defa',
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#faf8ff',
+    marginBottom: 8,
+  },
+  packRowAll: { borderStyle: 'dashed' },
+  packRowOn: { borderColor: COLORS.green, backgroundColor: '#eafaf7' },
+  packEmoji: { fontSize: 24 },
+  packName: { fontWeight: '900', fontSize: 15, color: COLORS.ink },
+  packCount: { fontSize: 12, fontWeight: '700', color: COLORS.inkSoft },
+  packCheck: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#ece7fb',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  packCheckOn: { backgroundColor: COLORS.green },
+  packCheckText: { color: '#fff', fontWeight: '900', fontSize: 15 },
   roomCode: {
     borderRadius: RADIUS,
     borderWidth: 2,

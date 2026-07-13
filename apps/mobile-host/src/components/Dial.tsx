@@ -70,8 +70,14 @@ export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked,
         ref={(v) => v?.measureInWindow?.((x) => (trackX.current = x))}
         {...pan.panHandlers}
       >
-        <View style={[styles.gradientSeg, { left: 0, width: '50%', backgroundColor: COLORS.warm }]} />
-        <View style={[styles.gradientSeg, { left: '50%', width: '50%', backgroundColor: COLORS.cool }]} />
+        <View style={[styles.gradientSeg, { left: 0, width: '25%', backgroundColor: COLORS.warm }]} />
+        <View style={[styles.gradientSeg, { left: '25%', width: '25%', backgroundColor: COLORS.warm2 }]} />
+        <View style={[styles.gradientSeg, { left: '50%', width: '25%', backgroundColor: COLORS.cool }]} />
+        <View style={[styles.gradientSeg, { left: '75%', width: '25%', backgroundColor: COLORS.cool2 }]} />
+        {/* ruler ticks every 10 units, a taller mark at the midpoint */}
+        {[10, 20, 30, 40, 50, 60, 70, 80, 90].map((t) => (
+          <View key={t} style={[styles.rulerTick, t === 50 && styles.rulerTickMid, { left: `${t}%` }]} />
+        ))}
         {target != null && (
           <>
             <View style={[styles.zone, { backgroundColor: 'rgba(255,255,255,0.35)' }, zoneStyle(rings.outer.maxDistance)]} />
@@ -80,16 +86,26 @@ export function Dial({ value, leftLabel, rightLabel, onChange, disabled, locked,
             <View style={[styles.tick, { left: `${target}%` }]} />
           </>
         )}
-        {!hideNeedle && <View style={[styles.needle, { left: `${value}%` }, locked && styles.needleLocked]} />}
+        {!hideNeedle && (
+          <View style={[styles.needle, { left: `${value}%` }, locked && styles.needleLocked]}>
+            {showValue && (
+              <View style={[styles.bubble, locked && styles.bubbleLocked]}>
+                <Text style={styles.bubbleText}>{value}</Text>
+              </View>
+            )}
+            <View style={[styles.knob, locked && styles.knobLocked]} />
+          </View>
+        )}
       </View>
-      {showValue && <Text style={styles.value}>{value}</Text>}
+      <View style={{ height: hideNeedle ? 4 : 20 }} />
+      {showValue && hideNeedle && <Text style={styles.value}>{value}</Text>}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { paddingVertical: 8 },
-  concept: { flexDirection: 'row', gap: 8, marginBottom: 24 },
+  concept: { flexDirection: 'row', gap: 8, marginBottom: 34 },
   pole: { flex: 1, borderRadius: 14, padding: 12, minHeight: 56, justifyContent: 'center' },
   poleLeft: { backgroundColor: COLORS.warm },
   poleRight: { backgroundColor: COLORS.cool2 },
@@ -97,12 +113,20 @@ const styles = StyleSheet.create({
   poleNum: { color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: '700' },
   right: { textAlign: 'right' },
   track: {
-    height: 46,
+    height: 48,
     borderRadius: 999,
     overflow: 'visible',
     justifyContent: 'center',
   },
   gradientSeg: { position: 'absolute', top: 0, bottom: 0, borderRadius: 0 },
+  rulerTick: {
+    position: 'absolute',
+    top: 8,
+    bottom: 8,
+    width: 1,
+    backgroundColor: 'rgba(255,255,255,0.4)',
+  },
+  rulerTickMid: { top: 4, bottom: 4, width: 2, marginLeft: -1, backgroundColor: 'rgba(255,255,255,0.55)' },
   zone: { position: 'absolute', top: 0, bottom: 0, borderRadius: 8 },
   tick: {
     position: 'absolute',
@@ -115,13 +139,39 @@ const styles = StyleSheet.create({
   },
   needle: {
     position: 'absolute',
-    top: -12,
-    bottom: -12,
-    width: 10,
-    marginLeft: -5,
+    top: -10,
+    bottom: -10,
+    width: 6,
+    marginLeft: -3,
     backgroundColor: COLORS.ink,
-    borderRadius: 6,
+    borderRadius: 4,
   },
   needleLocked: { backgroundColor: COLORS.red },
-  value: { textAlign: 'center', fontSize: 30, fontWeight: '900', color: COLORS.ink, marginTop: 14 },
+  bubble: {
+    position: 'absolute',
+    bottom: '100%',
+    marginBottom: 6,
+    alignSelf: 'center',
+    minWidth: 40,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    backgroundColor: COLORS.ink,
+  },
+  bubbleLocked: { backgroundColor: COLORS.red },
+  bubbleText: { color: '#fff', fontSize: 16, fontWeight: '900', textAlign: 'center' },
+  knob: {
+    position: 'absolute',
+    top: '100%',
+    marginTop: -4,
+    alignSelf: 'center',
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#efeafd',
+    borderWidth: 3,
+    borderColor: COLORS.ink,
+  },
+  knobLocked: { borderColor: COLORS.red },
+  value: { textAlign: 'center', fontSize: 30, fontWeight: '900', color: COLORS.ink, marginTop: 8 },
 });

@@ -108,12 +108,28 @@ body {
 }
 .time-chips button.active { background: var(--ink); color: #fff; }
 
-.pack-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 62%; }
-.pack-chips button {
-  border: none; border-radius: 999px; padding: 6px 11px; font-weight: 800; cursor: pointer;
-  background: #ece7fb; color: var(--ink-soft); font-size: 12px;
+/* ---- question-pack picker (modal) ---- */
+.pack-open-btn {
+  border: none; border-radius: 999px; padding: 8px 14px; font-weight: 800; cursor: pointer;
+  background: var(--ink); color: #fff; font-size: 13px; flex-shrink: 0;
 }
-.pack-chips button.active { background: var(--ink); color: #fff; }
+.pack-row {
+  display: flex; align-items: center; gap: 10px;
+  border: 3px solid #e4defa; border-radius: 14px; padding: 10px 12px;
+  background: #faf8ff; cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease;
+}
+.pack-row.on { border-color: var(--green); background: #eafaf7; }
+.pack-row.all { border-style: dashed; }
+.pack-row.readonly { cursor: default; }
+.pack-emoji { font-size: 24px; line-height: 1; }
+.pack-name { flex: 1; font-weight: 900; font-size: 15px; }
+.pack-count { display: block; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+.pack-check {
+  width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: #ece7fb; color: #fff; font-weight: 900; font-size: 15px;
+}
+.pack-row.on .pack-check { background: var(--green); }
 
 /* ---- intro countdown ---- */
 .intro-countdown { margin-top: 8px; font-weight: 800; color: var(--accent); font-size: 15px; }
@@ -237,25 +253,68 @@ body {
 
 .dial-wrap { padding: 18px 6px 6px; user-select: none; }
 .dial-track {
-  position: relative; height: 46px; border-radius: 999px;
-  background: linear-gradient(90deg, var(--warm), #f9c74f 50%, var(--cool));
-  touch-action: none; cursor: pointer;
-  box-shadow: inset 0 3px 8px rgba(0,0,0,0.25);
+  position: relative; height: 48px; border-radius: 999px;
+  background: linear-gradient(90deg, var(--warm) 0%, #ff9f1c 30%, #f9c74f 50%, #38c6e8 70%, #0096c7 100%);
+  touch-action: none; cursor: grab;
+  box-shadow: inset 0 4px 10px rgba(20, 8, 60, 0.35), inset 0 -2px 4px rgba(255,255,255,0.25),
+    0 1px 0 rgba(255,255,255,0.6);
 }
+.dial-track:active { cursor: grabbing; }
 .dial-track.disabled { cursor: default; }
+/* ruler ticks every 10 units, a taller mark at the midpoint */
+.dial-ticks {
+  position: absolute; inset: 8px 0; pointer-events: none; border-radius: inherit;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0,
+    transparent calc(10% - 1px),
+    rgba(255, 255, 255, 0.4) calc(10% - 1px),
+    rgba(255, 255, 255, 0.4) 10%
+  );
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 6%, #000 94%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 6%, #000 94%, transparent 100%);
+}
+.dial-ticks::after {
+  content: ''; position: absolute; top: -4px; bottom: -4px; left: 50%; width: 2px; margin-left: -1px;
+  background: rgba(255, 255, 255, 0.55); border-radius: 2px;
+}
+/* the needle: value bubble on top, stem through the track, grab knob below */
 .dial-needle {
-  position: absolute; top: -12px; bottom: -12px; width: 10px; margin-left: -5px;
-  background: var(--ink); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.4);
-  transition: left 0.06s linear;
+  position: absolute; top: -10px; bottom: -10px; width: 6px; margin-left: -3px;
+  background: linear-gradient(180deg, #4a3f7a, var(--ink));
+  border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+  transition: left 0.06s linear; pointer-events: none;
 }
-.dial-needle::after {
-  content: ''; position: absolute; top: -10px; left: 50%; transform: translateX(-50%);
-  border: 9px solid transparent; border-top-color: var(--ink);
+.needle-bubble {
+  position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  min-width: 40px; padding: 3px 8px; border-radius: 10px; text-align: center;
+  background: var(--ink); color: #fff; font-size: 17px; font-weight: 900;
+  box-shadow: 0 4px 10px rgba(20, 8, 60, 0.4);
 }
-.dial-needle.locked { background: var(--red); }
-.dial-needle.locked::after { border-top-color: var(--red); }
+.needle-bubble::after {
+  content: ''; position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+  border: 5px solid transparent; border-top-color: var(--ink);
+}
+.needle-knob {
+  position: absolute; top: calc(100% - 4px); left: 50%; transform: translateX(-50%);
+  width: 24px; height: 24px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #e6e0fa 60%, #cfc5f0);
+  border: 3px solid var(--ink); box-shadow: 0 3px 8px rgba(20, 8, 60, 0.35);
+}
+.dial-needle.locked { background: linear-gradient(180deg, #ff6b6b, var(--red)); }
+.dial-needle.locked .needle-bubble { background: var(--red); }
+.dial-needle.locked .needle-bubble::after { border-top-color: var(--red); }
+.dial-needle.locked .needle-knob { border-color: var(--red); animation: lock-pop 0.35s ease; }
+@keyframes lock-pop {
+  0% { transform: translateX(-50%) scale(1); }
+  50% { transform: translateX(-50%) scale(1.35); }
+  100% { transform: translateX(-50%) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dial-needle, .dial-needle.locked .needle-knob { transition: none; animation: none; }
+}
 .dial-value {
-  text-align: center; font-size: 30px; font-weight: 900; margin-top: 20px; color: var(--ink);
+  text-align: center; font-size: 30px; font-weight: 900; margin-top: 8px; color: var(--ink);
 }
 .target-zone { position: absolute; top: 0; bottom: 0; border-radius: 8px; pointer-events: none; }
 .target-zone.outer { background: rgba(255, 255, 255, 0.35); }
