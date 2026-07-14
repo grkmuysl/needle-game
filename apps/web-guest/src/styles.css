@@ -118,6 +118,13 @@ body {
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .field label { font-size: 13px; font-weight: 800; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 1px; }
 
+/* bundled illustrated avatars (legacy emoji avatars render via .avatar-emoji) */
+.avatar-img {
+  border-radius: 50%; vertical-align: middle; display: inline-block; flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(20, 8, 60, 0.25);
+}
+.avatar-emoji { line-height: 1; vertical-align: middle; }
+
 .avatar-grid { display: flex; flex-wrap: wrap; gap: 8px; }
 .avatar-option {
   font-size: 24px; line-height: 1; padding: 8px; border-radius: 12px; cursor: pointer;

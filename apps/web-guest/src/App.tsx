@@ -15,6 +15,7 @@ import { useAuth, type AuthClient } from './useAuth';
 import { isMuted, setMuted, playFanfare, playLock, playResult } from './sounds';
 import { Dial } from './components/Dial';
 import {
+  Avatar,
   ChatPanel,
   Confetti,
   JokerBadge,
@@ -227,7 +228,7 @@ function JoinScreen({ game, auth }: { game: GameClient; auth: AuthClient }) {
         <div className="field">
           <label>Kimlik</label>
           <div className="account-identity">
-            <span className="avatar">{auth.user!.avatar}</span> {auth.user!.username} olarak oynuyorsun
+            <Avatar id={auth.user!.avatar} /> {auth.user!.username} olarak oynuyorsun
           </div>
         </div>
       ) : (
@@ -252,7 +253,7 @@ function JoinScreen({ game, auth }: { game: GameClient; auth: AuthClient }) {
                   className={`avatar-option${avatar === a ? ' selected' : ''}`}
                   onClick={() => setAvatar(a)}
                 >
-                  {a}
+                  <Avatar id={a} size={34} />
                 </button>
               ))}
             </div>
@@ -364,7 +365,7 @@ function AuthPanel({ auth, onOpenProfile }: { auth: AuthClient; onOpenProfile: (
     return (
       <div className="auth-bar">
         <span className="auth-id">
-          <span className="avatar">{auth.user.avatar}</span> {auth.user.username}
+          <Avatar id={auth.user.avatar} /> {auth.user.username}
         </span>
         <span className="auth-actions">
           <button className="btn ghost small" onClick={onOpenProfile}>
@@ -458,7 +459,7 @@ function AuthPanel({ auth, onOpenProfile }: { auth: AuthClient; onOpenProfile: (
                 className={`avatar-option${avatar === a ? ' selected' : ''}`}
                 onClick={() => setAvatar(a)}
               >
-                {a}
+                <Avatar id={a} size={34} />
               </button>
             ))}
           </div>
@@ -492,7 +493,7 @@ function ProfileModal({ auth, onClose }: { auth: AuthClient; onClose: () => void
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="profile-head">
-          <span className="profile-avatar">{u.avatar}</span>
+          <Avatar id={u.avatar} size={48} />
           <h2>{u.username}</h2>
         </div>
         <div className="profile-stats">
@@ -639,7 +640,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
             <div className="lobby-players">
               {room.players.map((p) => (
                 <div key={p.id} className={`player-chip${p.connected ? '' : ' disconnected'}`}>
-                  <span className="avatar">{p.avatar}</span>
+                  <Avatar id={p.avatar} size={22} />
                   {p.displayName}
                   {p.userId != null && <span className="verified" title="Kayıtlı oyuncu">✓</span>}
                   {p.isHost && <span className="host-star">★</span>}
@@ -669,7 +670,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
                     {members.length === 0 && <div className="team-empty">Henüz kimse yok</div>}
                     {members.map((p) => (
                       <div key={p.id} className={`player-chip ${p.teamId ?? ''}${p.connected ? '' : ' disconnected'}`}>
-                        <span className="avatar">{p.avatar}</span>
+                        <Avatar id={p.avatar} size={22} />
                         {p.displayName}
                         {p.userId != null && <span className="verified" title="Kayıtlı oyuncu">✓</span>}
                         {p.isHost && <span className="host-star">★</span>}
@@ -871,7 +872,7 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
           Tur {round.roundNumber} / {room.totalRounds}
         </h2>
         <p className="muted">
-          {solo ? 'Kelimeyi veren' : 'Akıl Okuyucu'}: <strong>{mindReader?.avatar} {mindReader?.displayName}</strong>
+          {solo ? 'Kelimeyi veren' : 'Akıl Okuyucu'}: <strong><Avatar id={mindReader?.avatar} size={18} /> {mindReader?.displayName}</strong>
         </p>
         <IntroCountdown deadlineAt={round.introDeadlineAt} />
       </div>
@@ -949,7 +950,7 @@ function SoloPlayScreen({ game, room, round }: { game: GameClient; room: ClientR
           ? round.clueText
             ? '🧠 Tahminler toplanıyor…'
             : '🧠 SEN KELİMEYİ VERİYORSUN — hedefi yerleştir, ipucunu yaz'
-          : `🎯 Herkes Tek — ${clueGiver?.avatar} ${clueGiver?.displayName} kelimeyi veriyor`}
+          : <>🎯 Herkes Tek — <Avatar id={clueGiver?.avatar} size={18} /> {clueGiver?.displayName} kelimeyi veriyor</>}
       </div>
 
       {isClueGiver ? (
@@ -1009,7 +1010,7 @@ function SoloPlayScreen({ game, room, round }: { game: GameClient; room: ClientR
         <div className="card waiting-pulse">
           <span className="dot">🧠</span>
           <div>
-            {clueGiver?.avatar} {clueGiver?.displayName} kelimeyi ve gizli hedefi seçiyor…
+            <Avatar id={clueGiver?.avatar} size={18} /> {clueGiver?.displayName} kelimeyi ve gizli hedefi seçiyor…
           </div>
           <div className="muted" style={{ marginTop: 6 }}>
             Kavram kartı: <strong>{round.conceptLeftLabel}</strong> ⟷ <strong>{round.conceptRightLabel}</strong>
@@ -1113,8 +1114,8 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
           <span className="dot">🧠</span>
           <div>
             {room.settings.targetMode === 'manual'
-              ? `${mindReader?.avatar} ${mindReader?.displayName} kelimeyi ve gizli hedefi seçiyor…`
-              : `${mindReader?.avatar} ${mindReader?.displayName} kelimesini seçiyor…`}
+              ? <><Avatar id={mindReader?.avatar} size={18} /> {mindReader?.displayName} kelimeyi ve gizli hedefi seçiyor…</>
+              : <><Avatar id={mindReader?.avatar} size={18} /> {mindReader?.displayName} kelimesini seçiyor…</>}
           </div>
           <div className="muted" style={{ marginTop: 6 }}>
             Kavram kartı: <strong>{round.conceptLeftLabel}</strong> ⟷ <strong>{round.conceptRightLabel}</strong>
@@ -1300,7 +1301,7 @@ function SoloRevealScreen({ game, room, round }: { game: GameClient; room: Clien
         />
         <div className="solo-results">
           <div className="solo-result mr">
-            <span className="avatar">{clueGiver?.avatar}</span>
+            <Avatar id={clueGiver?.avatar} size={20} />
             <span className="pname">{clueGiver?.displayName} · kelimeyi verdi</span>
             <span className="pts">+{result.soloMindReaderPoints ?? 0}</span>
           </div>
@@ -1308,7 +1309,7 @@ function SoloRevealScreen({ game, room, round }: { game: GameClient; room: Clien
             const p = room.players.find((x) => x.id === r.playerId);
             return (
               <div key={r.playerId} className={`solo-result${r.isClosest ? ' closest' : ''}`}>
-                <span className="avatar">{p?.avatar}</span>
+                <Avatar id={p?.avatar} size={20} />
                 <span className="pname">
                   {p?.displayName}
                   {r.isClosest ? ' 🏅' : ''} ·{' '}
@@ -1424,7 +1425,7 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
           <h2>🕵️ Ajanı Yakala!</h2>
           <p className="muted" style={{ marginBottom: 10 }}>
             Ajan, {mrTeam?.name} içinde ve gizli hedefi biliyordu. Rakip takım tartışsın; oyu{' '}
-            <strong>{voter?.avatar} {voter?.displayName}</strong> kullanacak.
+            <strong><Avatar id={voter?.avatar} size={18} /> {voter?.displayName}</strong> kullanacak.
           </p>
           {iAmVoter ? (
             myVote ? (
@@ -1443,7 +1444,7 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
                       game.actions.submitAgentVote(p.id);
                     }}
                   >
-                    <span className="avatar">{p.avatar}</span>
+                    <Avatar id={p.avatar} size={22} />
                     {p.displayName}
                   </button>
                 ))}
@@ -1462,7 +1463,7 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
           {voteResult ? (
             <div>
               <div>
-                🕵️ Ajan: <strong>{revealedAgent?.avatar} {revealedAgent?.displayName}</strong> idi!
+                🕵️ Ajan: <strong><Avatar id={revealedAgent?.avatar} size={18} /> {revealedAgent?.displayName}</strong> idi!
               </div>
               <div className="agent-vote-outcome">
                 {voteResult.correct
@@ -1505,7 +1506,7 @@ function SoloGameOverScreen({ game, room }: { game: GameClient; room: ClientRoom
       <div className="card" style={{ textAlign: 'center' }}>
         <h2>🏆 Oyun Bitti!</h2>
         <p className="muted">
-          {isTie ? 'Berabere! 🤝' : `${sorted[0]?.avatar} ${sorted[0]?.displayName} kazandı!`}
+          {isTie ? 'Berabere! 🤝' : <><Avatar id={sorted[0]?.avatar} size={20} /> {sorted[0]?.displayName} kazandı!</>}
         </p>
       </div>
       <div className="final-standings">
@@ -1513,7 +1514,7 @@ function SoloGameOverScreen({ game, room }: { game: GameClient; room: ClientRoom
           <div key={p.id} className={`final-team${i === 0 && !isTie ? ' winner' : ''}`}>
             <span>
               {i === 0 && !isTie ? '👑 ' : `${i + 1}. `}
-              {p.avatar} {p.displayName}
+              <Avatar id={p.avatar} size={20} /> {p.displayName}
               {p.id === game.playerId ? ' (sen)' : ''}
             </span>
             <span className="pts">{p.score}</span>

@@ -185,7 +185,10 @@ veritabanından taze okunur — sunucu yeniden başlatılmadan soru ekleyip
   kurabilmek için).
 - Ardışık isabetler (Bullseye/İç Halka) seri bonusu üretir; tam ıskalamak seriyi sıfırlar.
 - Herkes bir kez Akıl Okuyucu olunca oyun biter.
-- Oyuncular katılırken emoji avatar seçer; host ayarları lobide de değiştirebilir.
+- Oyuncular katılırken 16 illüstre insan avatarından birini seçer (PNG'ler
+  `scripts/generate-avatars.mjs` ile üretilip iki istemciye de gömülüdür; eski
+  hesaplardaki emoji avatarlar metin olarak gösterilmeye devam eder). Host
+  ayarları lobide de değiştirebilir.
 - **Soru paketleri** (oda ayarı): host lobide hangi kategorilerden soru geleceğini
   seçer (Genel, Kişilik, Pop Kültür, Günlük Hayat, Tartışmalı…); seçim yapılmazsa
   tüm paketler kullanılır. Paketler `/admin` üzerinden yönetilir.

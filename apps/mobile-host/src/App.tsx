@@ -27,6 +27,7 @@ import {
 import { useGame, type GameClient } from './useGame';
 import { SERVER_URL } from './config';
 import { Dial } from './components/Dial';
+import { Avatar } from './components/Avatar';
 import {
   BigButton,
   Card,
@@ -202,7 +203,7 @@ function CreateRoomScreen({ game }: { game: GameClient }) {
             style={[s.avatarOption, avatar === a && s.avatarSelected]}
             onPress={() => setAvatar(a)}
           >
-            <Text style={{ fontSize: 24 }}>{a}</Text>
+            <Avatar id={a} size={34} />
           </TouchableOpacity>
         ))}
       </View>
@@ -431,7 +432,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {room.players.map((p) => (
                 <View key={p.id} style={[s.playerChip, { borderColor: 'transparent' }, !p.connected && { opacity: 0.4 }]}>
-                  <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
+                  <Avatar id={p.avatar} size={22} />
                   <Text style={{ fontWeight: '800', color: COLORS.ink }}>
                     {p.displayName}
                     {p.userId != null ? ' ✓' : ''}
@@ -466,7 +467,7 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
                     {members.length === 0 && <Text style={s.muted}>Henüz kimse yok</Text>}
                     {members.map((p) => (
                       <View key={p.id} style={[s.playerChip, { borderColor: 'transparent' }, !p.connected && { opacity: 0.4 }]}>
-                        <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
+                        <Avatar id={p.avatar} size={22} />
                         <Text style={{ fontWeight: '800', color: COLORS.ink }}>
                           {p.displayName}
                           {p.userId != null ? ' ✓' : ''}
@@ -654,7 +655,7 @@ function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomSt
           Tur {round.roundNumber} / {room.totalRounds}
         </Text>
         <Text style={s.muted}>
-          {solo ? 'Kelimeyi veren' : 'Akıl Okuyucu'}: {mindReader?.avatar} {mindReader?.displayName}
+          {solo ? 'Kelimeyi veren' : 'Akıl Okuyucu'}: <Avatar id={mindReader?.avatar} size={16} /> {mindReader?.displayName}
         </Text>
         <IntroCountdown deadlineAt={round.introDeadlineAt} />
       </Card>
@@ -731,7 +732,7 @@ function SoloPlayScreen({ game, room, round }: { game: GameClient; room: ClientR
             ? round.clueText
               ? '🧠 Tahminler toplanıyor…'
               : '🧠 KELİMEYİ SEN VERİYORSUN — hedefi yerleştir, ipucu yaz'
-            : `🎯 Herkes Tek — ${clueGiver?.avatar} ${clueGiver?.displayName} kelimeyi veriyor`}
+            : <>🎯 Herkes Tek — <Avatar id={clueGiver?.avatar} size={16} /> {clueGiver?.displayName} kelimeyi veriyor</>}
         </Text>
       </View>
 
@@ -787,7 +788,7 @@ function SoloPlayScreen({ game, room, round }: { game: GameClient; room: ClientR
         <Card style={{ alignItems: 'center' }}>
           <Text style={{ fontSize: 34 }}>🧠</Text>
           <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>
-            {clueGiver?.avatar} {clueGiver?.displayName} kelimeyi ve gizli hedefi seçiyor…
+            <Avatar id={clueGiver?.avatar} size={16} /> {clueGiver?.displayName} kelimeyi ve gizli hedefi seçiyor…
           </Text>
           <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>
             Kavram kartı: {round.conceptLeftLabel} ⟷ {round.conceptRightLabel}
@@ -864,7 +865,7 @@ function SoloRevealScreen({ game, room, round }: { game: GameClient; room: Clien
         </View>
         <View style={{ alignSelf: 'stretch', gap: 6, marginTop: 12 }}>
           <View style={[s.soloRow, { backgroundColor: '#e7f6ff' }]}>
-            <Text style={{ fontSize: 18 }}>{clueGiver?.avatar}</Text>
+            <Avatar id={clueGiver?.avatar} size={22} />
             <Text style={s.soloName}>{clueGiver?.displayName} · kelimeyi verdi</Text>
             <Text style={s.soloPts}>+{result.soloMindReaderPoints ?? 0}</Text>
           </View>
@@ -872,7 +873,7 @@ function SoloRevealScreen({ game, room, round }: { game: GameClient; room: Clien
             const p = room.players.find((x) => x.id === r.playerId);
             return (
               <View key={r.playerId} style={[s.soloRow, r.isClosest && { backgroundColor: '#fff3cf' }]}>
-                <Text style={{ fontSize: 18 }}>{p?.avatar}</Text>
+                <Avatar id={p?.avatar} size={22} />
                 <Text style={s.soloName}>
                   {p?.displayName}
                   {r.isClosest ? ' 🏅' : ''} · {r.guess === null ? 'tahmin yok' : `${r.guess} ${RING_NAMES[r.ring]}`}
@@ -902,7 +903,7 @@ function SoloGameOverScreen({ game, room }: { game: GameClient; room: ClientRoom
     <>
       <Card style={{ alignItems: 'center' }}>
         <Text style={s.h2}>🏆 Oyun Bitti!</Text>
-        <Text style={s.muted}>{isTie ? 'Berabere! 🤝' : `${sorted[0]?.avatar} ${sorted[0]?.displayName} kazandı!`}</Text>
+        <Text style={s.muted}>{isTie ? 'Berabere! 🤝' : <><Avatar id={sorted[0]?.avatar} size={18} /> {sorted[0]?.displayName} kazandı!</>}</Text>
       </Card>
       {sorted.map((p, i) => (
         <View
@@ -915,7 +916,7 @@ function SoloGameOverScreen({ game, room }: { game: GameClient; room: ClientRoom
         >
           <Text style={{ color: '#fff', fontWeight: '900', fontSize: 18 }}>
             {i === 0 && !isTie ? '👑 ' : `${i + 1}. `}
-            {p.avatar} {p.displayName}
+            <Avatar id={p.avatar} size={18} /> {p.displayName}
             {p.id === game.playerId ? ' (sen)' : ''}
           </Text>
           <Text style={{ color: '#fff', fontWeight: '900', fontSize: 24 }}>{p.score}</Text>
@@ -988,8 +989,8 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
           <Text style={{ fontSize: 34 }}>🧠</Text>
           <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>
             {room.settings.targetMode === 'manual'
-              ? `${mindReader?.avatar} ${mindReader?.displayName} kelimeyi ve gizli hedefi seçiyor…`
-              : `${mindReader?.avatar} ${mindReader?.displayName} kelimesini seçiyor…`}
+              ? <><Avatar id={mindReader?.avatar} size={16} /> {mindReader?.displayName} kelimeyi ve gizli hedefi seçiyor…</>
+              : <><Avatar id={mindReader?.avatar} size={16} /> {mindReader?.displayName} kelimesini seçiyor…</>}
           </Text>
           <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>
             Kavram kartı: {round.conceptLeftLabel} ⟷ {round.conceptRightLabel}
@@ -1215,7 +1216,7 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
         <Card>
           <Text style={s.h2}>🕵️ Ajanı Yakala!</Text>
           <Text style={[s.muted, { marginBottom: 10 }]}>
-            Ajan, {mrTeam?.name} içinde ve gizli hedefi biliyordu. Oyu {voter?.avatar} {voter?.displayName} kullanacak — rakip takım tartışıp ajanı seçsin.
+            Ajan, {mrTeam?.name} içinde ve gizli hedefi biliyordu. Oyu <Avatar id={voter?.avatar} size={16} /> {voter?.displayName} kullanacak — rakip takım tartışıp ajanı seçsin.
           </Text>
           {iAmVoter ? (
             myVote ? (
@@ -1231,7 +1232,7 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
                       game.actions.submitAgentVote(p.id);
                     }}
                   >
-                    <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
+                    <Avatar id={p.avatar} size={22} />
                     <Text style={{ fontWeight: '800', color: COLORS.ink }}>{p.displayName}</Text>
                   </TouchableOpacity>
                 ))}
@@ -1247,7 +1248,7 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
           {voteResult ? (
             <>
               <Text style={{ color: '#fff', fontWeight: '800' }}>
-                🕵️ Ajan: {revealedAgent?.avatar} {revealedAgent?.displayName} idi!
+                🕵️ Ajan: <Avatar id={revealedAgent?.avatar} size={16} /> {revealedAgent?.displayName} idi!
               </Text>
               <Text style={{ color: '#cfc4f4', fontSize: 13, marginTop: 6, textAlign: 'center' }}>
                 {voteResult.correct

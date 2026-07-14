@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  isBundledAvatar,
   JOKER_CARDS,
   JOKER_CARD_IDS,
   TIME_DECAY,
@@ -11,6 +12,20 @@ import {
   type Team,
 } from '@needle/shared';
 import { playWheel } from '../sounds';
+
+// ---- avatar (bundled illustrated set, legacy emoji fallback) ----
+
+export function Avatar({ id, size = 22 }: { id?: string | null; size?: number }) {
+  if (!id) return null;
+  if (isBundledAvatar(id)) {
+    return <img className="avatar-img" src={`/avatars/${id}.png`} width={size} height={size} alt="" />;
+  }
+  return (
+    <span className="avatar-emoji" style={{ fontSize: Math.round(size * 0.85) }}>
+      {id}
+    </span>
+  );
+}
 
 // ---- countdown timer with decay indicator (§2.7) ----
 
@@ -218,7 +233,7 @@ export function PlayerScoreboard({ players, meId }: { players: Player[]; meId: s
       {ranked.map((p, i) => (
         <div key={p.id} className={`player-score${p.id === meId ? ' me' : ''}`}>
           <span className="rank">{i + 1}.</span>
-          <span className="avatar">{p.avatar}</span>
+          <Avatar id={p.avatar} size={22} />
           <span className="pname">
             {p.displayName}
             {p.userId != null && <span className="verified" title="Kayıtlı oyuncu">✓</span>}

@@ -294,13 +294,13 @@ async function main(): Promise<void> {
   host.socket.emit(EVENTS.CREATE_ROOM, {
     hostDisplayName: 'Host',
     settings: { ...DEFAULT_SETTINGS, agentRoleEnabled: false },
-    avatar: '🦄',
+    avatar: 'p05',
   });
   const created = await createdP;
   host.playerId = created.playerId;
   assert(/^[A-Z0-9]{4}$/.test(created.roomCode), `room code generated: ${created.roomCode}`);
   assert(created.roomState.status === 'lobby', 'room starts in lobby');
-  assert(created.roomState.players[0].avatar === '🦄', 'chosen avatar honored');
+  assert(created.roomState.players[0].avatar === 'p05', 'chosen avatar honored');
 
   for (const g of guests) {
     const joinedP = once<{ playerId: string; roomState: ClientRoomState }>(g.socket, EVENTS.ROOM_JOINED);

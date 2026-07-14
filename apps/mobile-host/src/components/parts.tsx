@@ -21,6 +21,7 @@ import {
   type Team,
 } from '@needle/shared';
 import { COLORS, RADIUS } from '../theme';
+import { Avatar } from './Avatar';
 
 // ---- countdown timer (§2.7) ----
 
@@ -244,7 +245,7 @@ export function PlayerScoreboard({ players, meId }: { players: Player[]; meId: s
       {ranked.map((p, i) => (
         <View key={p.id} style={[s.playerScore, p.id === meId && s.playerScoreMe]}>
           <Text style={s.playerRank}>{i + 1}.</Text>
-          <Text style={{ fontSize: 18 }}>{p.avatar}</Text>
+          <Avatar id={p.avatar} size={22} />
           <Text style={s.playerName}>
             {p.displayName}
             {p.id === meId ? ' (sen)' : ''}
