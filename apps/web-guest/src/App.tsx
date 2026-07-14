@@ -74,8 +74,39 @@ export default function App() {
         ) : (
           <GameOverScreen game={game} room={room} />
         ))}
+      {room && IN_GAME_STATUSES.includes(room.status) && <HostDisband game={game} room={room} />}
       {game.error && <div className="error-toast">{game.error}</div>}
     </div>
+  );
+}
+
+const IN_GAME_STATUSES = ['round_intro', 'clue_phase', 'guessing_phase', 'reveal_phase', 'agent_vote'];
+
+/** host-only: dissolve an in-progress room for everyone in one tap (with a confirm) */
+function HostDisband({ game, room }: { game: GameClient; room: ClientRoomState }) {
+  const me = useMe(game);
+  const [confirming, setConfirming] = useState(false);
+  if (!me?.isHost) return null;
+
+  if (confirming) {
+    return (
+      <div className="disband-confirm">
+        <span>Oda dağılsın mı? Oyun biter, herkes giriş ekranına döner.</span>
+        <div className="disband-actions">
+          <button className="btn red small" onClick={game.actions.leaveRoom}>
+            Evet, dağıt
+          </button>
+          <button className="btn ghost small" onClick={() => setConfirming(false)}>
+            Vazgeç
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <button className="btn ghost small disband-btn" onClick={() => setConfirming(true)}>
+      🧨 Odayı Dağıt
+    </button>
   );
 }
 
@@ -1314,6 +1345,10 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
   const mindReader = room.players.find((p) => p.id === round.mindReaderPlayerId);
   const mrTeam = room.teams.find((t) => t.id === mindReader?.teamId);
   const mrAward = result.scoreAwarded.find((a) => a.teamId === mrTeam?.id);
+  const oppTeam = room.teams.find((t) => t.id !== mrTeam?.id);
+  const oppAward = result.scoreAwarded.find((a) => a.teamId === oppTeam?.id);
+  // each team sees its own outcome: the guessing team its ring points, the watching team its bonus-guess points
+  const iAmOppTeam = me?.teamId != null && oppTeam != null && me.teamId === oppTeam.id;
   // the agent hides on the Mind Reader's team; a single opposing-team member casts the vote
   const iAmVoter = game.playerId === round.agentVoterId;
   const voter = room.players.find((p) => p.id === round.agentVoterId);
@@ -1327,15 +1362,41 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
       <Confetti count={CONFETTI_BY_RING[result.ringLabel]} />
       <Scoreboard teams={room.teams} />
       <div className="card">
-        <div className="result-points">
-          <div className="ring-name">{RING_NAMES[result.ringLabel]}</div>
-          <div className={`pts ${result.ringLabel}`}>+{mrAward?.points ?? 0}</div>
-          <div className="muted">{mrTeam?.name} puanı</div>
-          {result.timeDecayApplied && <div className="timer-decay-note">⏱️ Geç kilitlendi — puan tavanı düştü</div>}
-          {result.streakBonus.length > 0 && (
-            <div className="muted">🔥 Seri bonusu dahil: +{result.streakBonus[0].points}</div>
-          )}
-        </div>
+        {iAmOppTeam ? (
+          <div className="result-points">
+            <div className="ring-name">
+              {round.opposingGuessSide
+                ? `${round.opposingGuessSide === 'left' ? '⬅️ SOL' : 'SAĞ ➡️'} dediniz`
+                : 'Bonus tahmin yapılmadı'}
+            </div>
+            <div className={`pts ${oppAward?.points ? 'inner' : 'miss'}`}>+{oppAward?.points ?? 0}</div>
+            <div className="muted">{oppTeam?.name} — bonus tahmin puanınız</div>
+            {result.opposingGuessCorrect === true && (
+              <div className="muted">✅ İbrenin hedefe göre yönünü doğru bildiniz!</div>
+            )}
+            {result.opposingGuessCorrect === false && (
+              <div className="muted">❌ Yön yanlıştı — bu tur bonus puan yok</div>
+            )}
+            <div className="muted" style={{ marginTop: 8 }}>
+              🧠 {mrTeam?.name} ipucu turunda <strong>+{mrAward?.points ?? 0}</strong> aldı.
+            </div>
+          </div>
+        ) : (
+          <div className="result-points">
+            <div className="ring-name">{RING_NAMES[result.ringLabel]}</div>
+            <div className={`pts ${result.ringLabel}`}>+{mrAward?.points ?? 0}</div>
+            <div className="muted">🧠 {mrTeam?.name} — ipucu turu puanınız</div>
+            {result.timeDecayApplied && <div className="timer-decay-note">⏱️ Geç kilitlendi — puan tavanı düştü</div>}
+            {result.streakBonus.length > 0 && (
+              <div className="muted">🔥 Seri bonusu dahil: +{result.streakBonus[0].points}</div>
+            )}
+            {oppAward && oppAward.points > 0 && (
+              <div className="muted" style={{ marginTop: 8 }}>
+                🎯 {oppTeam?.name} bonus tahminini tutturup <strong>+{oppAward.points}</strong> aldı.
+              </div>
+            )}
+          </div>
+        )}
         <Dial
           value={result.lockedNeedlePosition}
           leftLabel={round.conceptLeftLabel}
@@ -1355,11 +1416,6 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
         {result.sabotageOffset !== 0 && (
           <p className="muted" style={{ textAlign: 'center' }}>
             🌀 Sabotaj! İbre {result.sabotageOffset > 0 ? 'sağa' : 'sola'} {Math.abs(result.sabotageOffset)} birim kaydırıldı.
-          </p>
-        )}
-        {result.opposingGuessCorrect !== null && (
-          <p className="muted" style={{ textAlign: 'center' }}>
-            Bonus tahmin: {result.opposingGuessCorrect ? '✅ doğru (rakip takıma puan)' : '❌ yanlış'}
           </p>
         )}
       </div>

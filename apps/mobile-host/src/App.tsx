@@ -88,6 +88,7 @@ export default function App() {
             ) : (
               <GameOverScreen game={game} room={room} />
             ))}
+          {room != null && IN_GAME_STATUSES.includes(room.status) && <HostDisband game={game} room={room} />}
         </ScrollView>
       </KeyboardAvoidingView>
       {game.error && (
@@ -103,6 +104,38 @@ function useMe(game: GameClient): Player | null {
   return useMemo(
     () => game.room?.players.find((p) => p.id === game.playerId) ?? null,
     [game.room, game.playerId],
+  );
+}
+
+const IN_GAME_STATUSES = ['round_intro', 'clue_phase', 'guessing_phase', 'reveal_phase', 'agent_vote'];
+
+/** host-only: dissolve an in-progress room for everyone in one tap (with a confirm) */
+function HostDisband({ game, room }: { game: GameClient; room: ClientRoomState }) {
+  const me = useMe(game);
+  const [confirming, setConfirming] = useState(false);
+  if (!me?.isHost) return null;
+
+  if (confirming) {
+    return (
+      <View style={s.disbandConfirm}>
+        <Text style={{ color: '#fff', fontWeight: '700', textAlign: 'center', marginBottom: 10 }}>
+          Oda dağılsın mı? Oyun biter, herkes giriş ekranına döner.
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'center' }}>
+          <View style={{ flex: 1 }}>
+            <BigButton label="Evet, dağıt" color={COLORS.red} onPress={game.actions.leaveRoom} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <BigButton label="Vazgeç" color={COLORS.inkSoft} onPress={() => setConfirming(false)} />
+          </View>
+        </View>
+      </View>
+    );
+  }
+  return (
+    <TouchableOpacity style={s.skipBtn} onPress={() => setConfirming(true)}>
+      <Text style={{ color: '#fff', fontWeight: '800' }}>🧨 Odayı Dağıt</Text>
+    </TouchableOpacity>
   );
 }
 
@@ -1111,17 +1144,51 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
   );
   const revealedAgent = voteResult ? room.players.find((p) => p.id === voteResult.agentPlayerId) : null;
   const mrAward = result.scoreAwarded.find((a) => a.teamId === mrTeam?.id);
+  const oppTeam = room.teams.find((t) => t.id !== mrTeam?.id);
+  const oppAward = result.scoreAwarded.find((a) => a.teamId === oppTeam?.id);
+  // each team sees its own outcome: the guessing team its ring points, the watching team its bonus-guess points
+  const iAmOppTeam = me?.teamId != null && oppTeam != null && me.teamId === oppTeam.id;
   const ringColor = { bullseye: COLORS.warm, inner: COLORS.green, outer: COLORS.cool, miss: COLORS.inkSoft }[result.ringLabel];
 
   return (
     <>
       <Scoreboard teams={room.teams} />
       <Card style={{ alignItems: 'center' }}>
-        <Text style={s.ringName}>{RING_NAMES[result.ringLabel]}</Text>
-        <Text style={[s.bigPoints, { color: ringColor }]}>+{mrAward?.points ?? 0}</Text>
-        <Text style={s.muted}>{mrTeam?.name} puanı</Text>
-        {result.timeDecayApplied && <Text style={{ color: COLORS.red, fontWeight: '800' }}>⏱️ Geç kilitlendi — puan tavanı düştü</Text>}
-        {result.streakBonus.length > 0 && <Text style={s.muted}>🔥 Seri bonusu dahil: +{result.streakBonus[0].points}</Text>}
+        {iAmOppTeam ? (
+          <>
+            <Text style={s.ringName}>
+              {round.opposingGuessSide
+                ? `${round.opposingGuessSide === 'left' ? '⬅️ SOL' : 'SAĞ ➡️'} dediniz`
+                : 'Bonus tahmin yapılmadı'}
+            </Text>
+            <Text style={[s.bigPoints, { color: oppAward?.points ? COLORS.green : COLORS.inkSoft }]}>
+              +{oppAward?.points ?? 0}
+            </Text>
+            <Text style={s.muted}>{oppTeam?.name} — bonus tahmin puanınız</Text>
+            {result.opposingGuessCorrect === true && (
+              <Text style={s.muted}>✅ İbrenin hedefe göre yönünü doğru bildiniz!</Text>
+            )}
+            {result.opposingGuessCorrect === false && (
+              <Text style={s.muted}>❌ Yön yanlıştı — bu tur bonus puan yok</Text>
+            )}
+            <Text style={[s.muted, { marginTop: 8 }]}>
+              🧠 {mrTeam?.name} ipucu turunda +{mrAward?.points ?? 0} aldı.
+            </Text>
+          </>
+        ) : (
+          <>
+            <Text style={s.ringName}>{RING_NAMES[result.ringLabel]}</Text>
+            <Text style={[s.bigPoints, { color: ringColor }]}>+{mrAward?.points ?? 0}</Text>
+            <Text style={s.muted}>🧠 {mrTeam?.name} — ipucu turu puanınız</Text>
+            {result.timeDecayApplied && <Text style={{ color: COLORS.red, fontWeight: '800' }}>⏱️ Geç kilitlendi — puan tavanı düştü</Text>}
+            {result.streakBonus.length > 0 && <Text style={s.muted}>🔥 Seri bonusu dahil: +{result.streakBonus[0].points}</Text>}
+            {oppAward != null && oppAward.points > 0 && (
+              <Text style={[s.muted, { marginTop: 8 }]}>
+                🎯 {oppTeam?.name} bonus tahminini tutturup +{oppAward.points} aldı.
+              </Text>
+            )}
+          </>
+        )}
         <View style={{ alignSelf: 'stretch' }}>
           <Dial
             value={result.lockedNeedlePosition}
@@ -1141,11 +1208,6 @@ function RevealScreen({ game, room, round }: { game: GameClient; room: ClientRoo
         {result.sabotageOffset !== 0 && (
           <Text style={s.muted}>
             🌀 Sabotaj! İbre {result.sabotageOffset > 0 ? 'sağa' : 'sola'} {Math.abs(result.sabotageOffset)} birim kaydırıldı.
-          </Text>
-        )}
-        {result.opposingGuessCorrect !== null && (
-          <Text style={s.muted}>
-            Bonus tahmin: {result.opposingGuessCorrect ? '✅ doğru (rakip takıma puan)' : '❌ yanlış'}
           </Text>
         )}
       </Card>
@@ -1408,6 +1470,16 @@ const s = StyleSheet.create({
   },
   ringName: { fontSize: 14, fontWeight: '900', letterSpacing: 2, color: COLORS.inkSoft },
   bigPoints: { fontSize: 56, fontWeight: '900' },
+  disbandConfirm: {
+    alignSelf: 'center',
+    maxWidth: 360,
+    backgroundColor: 'rgba(230, 57, 70, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+    borderRadius: 14,
+    padding: 14,
+    marginTop: 4,
+  },
   soloRow: {
     flexDirection: 'row',
     alignItems: 'center',
