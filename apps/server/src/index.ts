@@ -11,6 +11,7 @@ import {
   authenticateUser,
   createUser,
   deleteConcept,
+  getEnabledConcepts,
   getRecentMatches,
   getUserById,
   initDb,
@@ -37,6 +38,13 @@ export function createApp(): { httpServer: http.Server; io: Server } {
     // read-only, no secrets — allow any origin so a separate-host web client can read it too
     res.set('Access-Control-Allow-Origin', '*');
     res.json(listCategories().filter((c) => c.enabled > 0).map((c) => ({ name: c.name, enabled: c.enabled })));
+  });
+
+  // Public: the enabled question pairs, so the host's pack picker can preview a pack's
+  // contents before choosing it. Question text isn't secret — players see it in-game.
+  app.get('/api/public/concepts', (_req, res) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    res.json(getEnabledConcepts().map((c) => ({ left: c.left, right: c.right, category: c.category ?? '' })));
   });
 
   // ---- account system (optional accounts: guests still quick-join) ----

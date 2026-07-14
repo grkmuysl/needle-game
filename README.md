@@ -126,16 +126,19 @@ veritabanından taze okunur — sunucu yeniden başlatılmadan soru ekleyip
 - **REST API:** `GET/POST /api/concepts`, `PUT/DELETE /api/concepts/:id`,
   `GET /api/categories` — tüm istekler `x-admin-key` başlığı ister (`ADMIN_KEY`
   env değişkeni; yerelde varsayılan `dev-admin-key`).
-- **Herkese açık uç:** `GET /api/public/categories` — anahtar istemez, yalnızca
-  paket adlarını ve aktif soru sayılarını döner; host'un oda kurarken paket
-  seçmesi için kullanılır (CORS açık, ayrı-host web istemcisi de okuyabilir).
+- **Herkese açık uçlar:** `GET /api/public/categories` — paket adlarını ve aktif
+  soru sayılarını döner; `GET /api/public/concepts` — aktif kelime çiftlerini
+  (left/right/category) döner, paket picker'ın **önizleme** modu bunu kullanır.
+  İkisi de anahtar istemez (CORS açık; soru metni gizli değil, oyunda görünüyor).
 - **Kategoriler (paketler):** her sorunun bir `category` alanı vardır (varsayılan
-  `Genel`). Tohum kartlar 8 pakete dağılır (Genel, Kişilik, Pop Kültür, Günlük
-  Hayat, Tartışmalı, Yeme & İçme, Aşk & İlişkiler, Absürt). Kategorisiz eski
-  veritabanları açılışta otomatik göç ederek bu paketleri geri alır (yalnızca
-  varsayılan kategorideki, paketle eşleşen satırlar güncellenir — elle yapılan
-  atamalar korunur). Host lobide **📚 Soru Paketleri** modalından hangi paketlerden
-  soru geleceğini seçer; seçim yapılmazsa **tüm** paketler kullanılır.
+  `Genel`). Tohum kartlar 14 pakete dağılır (Genel, Kişilik, Pop Kültür, Günlük
+  Hayat, Tartışmalı, Yeme & İçme, Aşk & İlişkiler, Absürt, Spor, Seyahat, İş &
+  Para, Teknoloji, Doğa & Hayvanlar, Nostalji — her biri ~20 kelime çifti,
+  toplam ~284). Kategorisiz eski veritabanları açılışta otomatik göç ederek bu
+  paketleri geri alır (yalnızca varsayılan kategorideki, paketle eşleşen satırlar
+  güncellenir — elle yapılan atamalar korunur). Host lobide **📚 Soru Paketleri**
+  modalından paketleri seçer; bir pakete dokununca içindeki kelimeler önizlenir.
+  Seçim yapılmazsa **tüm** paketler kullanılır.
 - **Kalıcılık:** `DB_PATH` env değişkeni (Railway'de `/data/needle.db`,
   kalıcı volume'da; yerelde `apps/server/data/needle.db`; testlerde `:memory:`).
 - Oda/tur durumu bilinçli olarak bellekte kalır — veritabanı yalnızca soru

@@ -548,15 +548,33 @@ const PACK_EMOJI: Record<string, string> = {
   'Yeme & İçme': '🍕',
   'Aşk & İlişkiler': '💘',
   Absürt: '🤪',
+  Spor: '⚽',
+  Seyahat: '✈️',
+  'İş & Para': '💼',
+  Teknoloji: '📱',
+  'Doğa & Hayvanlar': '🐾',
+  Nostalji: '📼',
 };
+
+interface PreviewCard {
+  left: string;
+  right: string;
+  category: string;
+}
 
 function PackPicker({ game, room, isHost }: { game: GameClient; room: ClientRoomState; isHost: boolean }) {
   const [packs, setPacks] = useState<{ name: string; enabled: number }[]>([]);
+  const [concepts, setConcepts] = useState<PreviewCard[]>([]);
   const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<string | null>(null); // pack name whose words are shown
   useEffect(() => {
     fetch(`${SERVER_URL}/api/public/categories`)
       .then((r) => r.json())
       .then((d) => Array.isArray(d) && setPacks(d))
+      .catch(() => {});
+    fetch(`${SERVER_URL}/api/public/concepts`)
+      .then((r) => r.json())
+      .then((d) => Array.isArray(d) && setConcepts(d))
       .catch(() => {});
   }, []);
 
@@ -570,48 +588,96 @@ function PackPicker({ game, room, isHost }: { game: GameClient; room: ClientRoom
     game.actions.updateSettings({ categories: next });
   };
 
+  const close = () => {
+    setOpen(false);
+    setPreview(null);
+  };
+
+  const previewWords = preview ? concepts.filter((c) => c.category === preview) : [];
+  const previewOn = preview ? allOn || selected.includes(preview) : false;
+
   return (
     <>
       <button className="pack-open-btn" onClick={() => setOpen(true)}>
         {summary} ▾
       </button>
       {open && (
-        <div className="modal-backdrop" onClick={() => setOpen(false)}>
+        <div className="modal-backdrop" onClick={close}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h2>📚 Soru Paketleri</h2>
-            <p className="muted" style={{ textAlign: 'center' }}>
-              {isHost
-                ? 'Hangi paketlerden soru geleceğini seç. Seçim yapılmazsa hepsi kullanılır.'
-                : 'Paketleri oda sahibi seçer — burada hangi paketlerin açık olduğunu görebilirsin.'}
-            </p>
-            <div
-              className={`pack-row all${allOn ? ' on' : ''}${isHost ? '' : ' readonly'}`}
-              onClick={() => isHost && game.actions.updateSettings({ categories: [] })}
-            >
-              <span className="pack-emoji">✨</span>
-              <div className="pack-name">Tüm Paketler</div>
-              <span className="pack-check">{allOn ? '✓' : ''}</span>
-            </div>
-            {packs.map((p) => {
-              const on = allOn || selected.includes(p.name);
-              return (
-                <div
-                  key={p.name}
-                  className={`pack-row${on ? ' on' : ''}${isHost ? '' : ' readonly'}`}
-                  onClick={() => toggle(p.name)}
-                >
-                  <span className="pack-emoji">{PACK_EMOJI[p.name] ?? '📦'}</span>
-                  <div className="pack-name">
-                    {p.name}
-                    <span className="pack-count">{p.enabled} soru</span>
-                  </div>
-                  <span className="pack-check">{on ? '✓' : ''}</span>
+            {preview ? (
+              <>
+                <button className="pack-back" onClick={() => setPreview(null)}>
+                  ‹ Tüm paketler
+                </button>
+                <h2>
+                  {PACK_EMOJI[preview] ?? '📦'} {preview}
+                </h2>
+                <p className="muted" style={{ textAlign: 'center' }}>
+                  {previewWords.length} kelime çifti — oyunda bunlardan biri gelir
+                </p>
+                <div className="pack-word-list">
+                  {previewWords.map((c, i) => (
+                    <div key={i} className="pack-word">
+                      <span className="pw-left">{c.left}</span>
+                      <span className="pw-arrow">↔</span>
+                      <span className="pw-right">{c.right}</span>
+                    </div>
+                  ))}
                 </div>
-              );
-            })}
-            <button className="btn" onClick={() => setOpen(false)}>
-              Kapat
-            </button>
+                {isHost && (
+                  <button
+                    className={`btn ${previewOn ? 'ghost' : 'green'}`}
+                    onClick={() => toggle(preview)}
+                    disabled={allOn && selected.length === 0 && previewOn}
+                    title={allOn ? 'Şu an tüm paketler açık' : ''}
+                  >
+                    {allOn ? '✓ Şu an açık (tüm paketler)' : previewOn ? '✓ Seçili — çıkarmak için dokun' : 'Bu paketi seç'}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <h2>📚 Soru Paketleri</h2>
+                <p className="muted" style={{ textAlign: 'center' }}>
+                  {isHost
+                    ? 'Bir pakete dokunup içindeki kelimeleri gör, sonra seç. Seçim yapılmazsa hepsi kullanılır.'
+                    : 'Paketleri oda sahibi seçer. Dokunup içindeki kelimeleri görebilirsin.'}
+                </p>
+                <div
+                  className={`pack-row all${allOn ? ' on' : ''}${isHost ? '' : ' readonly'}`}
+                  onClick={() => isHost && game.actions.updateSettings({ categories: [] })}
+                >
+                  <span className="pack-emoji">✨</span>
+                  <div className="pack-name">Tüm Paketler</div>
+                  <span className="pack-check">{allOn ? '✓' : ''}</span>
+                </div>
+                {packs.map((p) => {
+                  const on = allOn || selected.includes(p.name);
+                  return (
+                    <div key={p.name} className={`pack-row${on ? ' on' : ''}`} onClick={() => setPreview(p.name)}>
+                      <span className="pack-emoji">{PACK_EMOJI[p.name] ?? '📦'}</span>
+                      <div className="pack-name">
+                        {p.name}
+                        <span className="pack-count">{p.enabled} soru · göster ›</span>
+                      </div>
+                      <button
+                        className={`pack-check${isHost ? ' tappable' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggle(p.name);
+                        }}
+                        aria-label={on ? 'Paketi çıkar' : 'Paketi seç'}
+                      >
+                        {on ? '✓' : ''}
+                      </button>
+                    </div>
+                  );
+                })}
+                <button className="btn" onClick={close}>
+                  Kapat
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}

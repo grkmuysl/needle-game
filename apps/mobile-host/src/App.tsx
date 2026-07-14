@@ -349,15 +349,27 @@ const PACK_EMOJI: Record<string, string> = {
   'Yeme & İçme': '🍕',
   'Aşk & İlişkiler': '💘',
   Absürt: '🤪',
+  Spor: '⚽',
+  Seyahat: '✈️',
+  'İş & Para': '💼',
+  Teknoloji: '📱',
+  'Doğa & Hayvanlar': '🐾',
+  Nostalji: '📼',
 };
 
 function MobilePackPicker({ game, room }: { game: GameClient; room: ClientRoomState }) {
   const [packs, setPacks] = useState<{ name: string; enabled: number }[]>([]);
+  const [concepts, setConcepts] = useState<{ left: string; right: string; category: string }[]>([]);
   const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => {
     fetch(`${SERVER_URL}/api/public/categories`)
       .then((r) => r.json())
       .then((d) => Array.isArray(d) && setPacks(d))
+      .catch(() => {});
+    fetch(`${SERVER_URL}/api/public/concepts`)
+      .then((r) => r.json())
+      .then((d) => Array.isArray(d) && setConcepts(d))
       .catch(() => {});
   }, []);
 
@@ -367,45 +379,87 @@ function MobilePackPicker({ game, room }: { game: GameClient; room: ClientRoomSt
     const next = selected.includes(name) ? selected.filter((c) => c !== name) : [...selected, name];
     game.actions.updateSettings({ categories: next });
   };
+  const close = () => {
+    setOpen(false);
+    setPreview(null);
+  };
+
+  const previewWords = preview ? concepts.filter((c) => c.category === preview) : [];
+  const previewOn = preview ? allOn || selected.includes(preview) : false;
 
   return (
     <>
       <TouchableOpacity style={s.packOpenBtn} onPress={() => setOpen(true)}>
         <Text style={s.packOpenBtnText}>{allOn ? 'Tüm paketler' : `${selected.length} paket seçili`} ▾</Text>
       </TouchableOpacity>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
         <View style={s.modalBackdrop}>
           <View style={s.modalCard}>
-            <Text style={s.h2}>📚 Soru Paketleri</Text>
-            <Text style={[s.muted, { textAlign: 'center', marginBottom: 10 }]}>
-              Hangi paketlerden soru geleceğini seç. Seçim yapılmazsa hepsi kullanılır.
-            </Text>
-            <TouchableOpacity
-              style={[s.packRow, s.packRowAll, allOn && s.packRowOn]}
-              onPress={() => game.actions.updateSettings({ categories: [] })}
-            >
-              <Text style={s.packEmoji}>✨</Text>
-              <Text style={[s.packName, { flex: 1 }]}>Tüm Paketler</Text>
-              <View style={[s.packCheck, allOn && s.packCheckOn]}>
-                <Text style={s.packCheckText}>{allOn ? '✓' : ''}</Text>
-              </View>
-            </TouchableOpacity>
-            {packs.map((p) => {
-              const on = allOn || selected.includes(p.name);
-              return (
-                <TouchableOpacity key={p.name} style={[s.packRow, on && s.packRowOn]} onPress={() => toggle(p.name)}>
-                  <Text style={s.packEmoji}>{PACK_EMOJI[p.name] ?? '📦'}</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.packName}>{p.name}</Text>
-                    <Text style={s.packCount}>{p.enabled} soru</Text>
-                  </View>
-                  <View style={[s.packCheck, on && s.packCheckOn]}>
-                    <Text style={s.packCheckText}>{on ? '✓' : ''}</Text>
+            {preview ? (
+              <>
+                <TouchableOpacity onPress={() => setPreview(null)}>
+                  <Text style={s.packBack}>‹ Tüm paketler</Text>
+                </TouchableOpacity>
+                <Text style={s.h2}>
+                  {PACK_EMOJI[preview] ?? '📦'} {preview}
+                </Text>
+                <Text style={[s.muted, { textAlign: 'center', marginBottom: 8 }]}>
+                  {previewWords.length} kelime çifti — oyunda bunlardan biri gelir
+                </Text>
+                <ScrollView style={{ maxHeight: 340 }}>
+                  {previewWords.map((c, i) => (
+                    <View key={i} style={s.packWord}>
+                      <Text style={s.pwLeft}>{c.left}</Text>
+                      <Text style={s.pwArrow}>↔</Text>
+                      <Text style={s.pwRight}>{c.right}</Text>
+                    </View>
+                  ))}
+                </ScrollView>
+                <BigButton
+                  label={allOn ? '✓ Şu an açık (tüm paketler)' : previewOn ? '✓ Seçili — çıkarmak için dokun' : 'Bu paketi seç'}
+                  color={previewOn ? COLORS.inkSoft : COLORS.green}
+                  onPress={() => toggle(preview)}
+                />
+              </>
+            ) : (
+              <>
+                <Text style={s.h2}>📚 Soru Paketleri</Text>
+                <Text style={[s.muted, { textAlign: 'center', marginBottom: 10 }]}>
+                  Bir pakete dokunup içindeki kelimeleri gör, sonra seç. Seçim yapılmazsa hepsi kullanılır.
+                </Text>
+                <TouchableOpacity
+                  style={[s.packRow, s.packRowAll, allOn && s.packRowOn]}
+                  onPress={() => game.actions.updateSettings({ categories: [] })}
+                >
+                  <Text style={s.packEmoji}>✨</Text>
+                  <Text style={[s.packName, { flex: 1 }]}>Tüm Paketler</Text>
+                  <View style={[s.packCheck, allOn && s.packCheckOn]}>
+                    <Text style={s.packCheckText}>{allOn ? '✓' : ''}</Text>
                   </View>
                 </TouchableOpacity>
-              );
-            })}
-            <BigButton label="Kapat" onPress={() => setOpen(false)} />
+                <ScrollView style={{ maxHeight: 360 }}>
+                  {packs.map((p) => {
+                    const on = allOn || selected.includes(p.name);
+                    return (
+                      <TouchableOpacity key={p.name} style={[s.packRow, on && s.packRowOn]} onPress={() => setPreview(p.name)}>
+                        <Text style={s.packEmoji}>{PACK_EMOJI[p.name] ?? '📦'}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={s.packName}>{p.name}</Text>
+                          <Text style={s.packCount}>{p.enabled} soru · göster ›</Text>
+                        </View>
+                        <TouchableOpacity
+                          style={[s.packCheck, on && s.packCheckOn]}
+                          onPress={() => toggle(p.name)}
+                        >
+                          <Text style={s.packCheckText}>{on ? '✓' : ''}</Text>
+                        </TouchableOpacity>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+                <BigButton label="Kapat" onPress={close} />
+              </>
+            )}
           </View>
         </View>
       </Modal>
@@ -1377,6 +1431,20 @@ const s = StyleSheet.create({
   },
   packCheckOn: { backgroundColor: COLORS.green },
   packCheckText: { color: '#fff', fontWeight: '900', fontSize: 15 },
+  packBack: { color: COLORS.cool, fontWeight: '800', fontSize: 14, marginBottom: 4 },
+  packWord: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#f7f4ff',
+    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    marginBottom: 6,
+  },
+  pwLeft: { flex: 1, textAlign: 'right', fontWeight: '800', fontSize: 13, color: COLORS.ink },
+  pwArrow: { color: COLORS.inkSoft },
+  pwRight: { flex: 1, textAlign: 'left', fontWeight: '800', fontSize: 13, color: COLORS.ink },
   roomCode: {
     borderRadius: RADIUS,
     borderWidth: 2,
