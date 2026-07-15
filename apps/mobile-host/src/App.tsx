@@ -696,6 +696,23 @@ function IntroCountdown({ deadlineAt }: { deadlineAt: number | null }) {
   return <Text style={s.introCountdown}>⏳ {secs} saniye sonra başlıyor…</Text>;
 }
 
+/** clue-phase countdown — how long the Mind Reader has to deliver a clue */
+function ClueTimer({ deadlineAt, label }: { deadlineAt: number | null; label: string }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  if (!deadlineAt) return null;
+  const secs = Math.max(0, Math.ceil((deadlineAt - now) / 1000));
+  const urgent = secs <= 10;
+  return (
+    <Text style={[s.clueTimer, urgent && s.clueTimerUrgent]}>
+      ⏱️ {label}: {secs}s
+    </Text>
+  );
+}
+
 function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
   const round = room.currentRound!;
   const isMindReader = round.mindReaderPlayerId === game.playerId;
@@ -794,6 +811,7 @@ function SoloPlayScreen({ game, room, round }: { game: GameClient; room: ClientR
         <Card>
           {!round.clueText ? (
             <>
+              <ClueTimer deadlineAt={round.clueDeadlineAt} label="Kelimeyi vermek için süren" />
               <Text style={s.clueLabel}>İPUCU</Text>
               <Text style={[s.muted, { textAlign: 'center' }]}>
                 Kadranı sürükleyerek gizli hedefi yerleştir, sonra ipucunu yaz.
@@ -847,6 +865,7 @@ function SoloPlayScreen({ game, room, round }: { game: GameClient; room: ClientR
           <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>
             Kavram kartı: {round.conceptLeftLabel} ⟷ {round.conceptRightLabel}
           </Text>
+          <ClueTimer deadlineAt={round.clueDeadlineAt} label="İpucu bekleniyor" />
         </Card>
       ) : iLocked ? (
         <Card style={{ alignItems: 'center' }}>
@@ -1049,6 +1068,7 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
           <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>
             Kavram kartı: {round.conceptLeftLabel} ⟷ {round.conceptRightLabel}
           </Text>
+          <ClueTimer deadlineAt={round.clueDeadlineAt} label="İpucu bekleniyor" />
         </Card>
       ) : (
         <Card>
@@ -1100,6 +1120,7 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
 
       {isMindReader && (!round.clueText || canGiveAnotherClue) && (
         <Card>
+          {!round.clueText && <ClueTimer deadlineAt={round.clueDeadlineAt} label="Kelimeyi vermek için süren" />}
           <Text style={s.label}>
             {canGiveAnotherClue
               ? '💬 ÇİFT İPUCU HAKKIN VAR — İKİNCİ KELİME'
@@ -1561,6 +1582,19 @@ const s = StyleSheet.create({
   soloName: { flex: 1, color: COLORS.ink, fontWeight: '700', fontSize: 13 },
   soloPts: { color: COLORS.warm, fontWeight: '900', fontSize: 16 },
   introCountdown: { marginTop: 8, color: COLORS.accent, fontWeight: '900', fontSize: 15 },
+  clueTimer: {
+    textAlign: 'center',
+    fontWeight: '900',
+    fontSize: 16,
+    color: COLORS.ink,
+    backgroundColor: '#fff3cf',
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginBottom: 10,
+    overflow: 'hidden',
+  },
+  clueTimerUrgent: { backgroundColor: '#ffe0e0', color: COLORS.red },
   jokerInfoLink: { color: COLORS.cool2, fontWeight: '800', fontSize: 12, textDecorationLine: 'underline', marginTop: 4 },
   modalBackdrop: {
     flex: 1,

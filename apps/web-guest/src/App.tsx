@@ -924,6 +924,18 @@ function IntroCountdown({ deadlineAt }: { deadlineAt: number | null }) {
   return <div className="intro-countdown">⏳ {secs} saniye sonra başlıyor…</div>;
 }
 
+/** clue-phase countdown — how long the Mind Reader has to deliver a clue */
+function ClueTimer({ deadlineAt, label }: { deadlineAt: number | null; label: string }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  if (!deadlineAt) return null;
+  const secs = Math.max(0, Math.ceil((deadlineAt - now) / 1000));
+  return <div className={`clue-timer${secs <= 10 ? ' urgent' : ''}`}>⏱️ {label}: {secs}s</div>;
+}
+
 function RoundIntroScreen({ game, room }: { game: GameClient; room: ClientRoomState }) {
   const me = useMe(game);
   const round = room.currentRound!;
@@ -1023,6 +1035,7 @@ function SoloPlayScreen({ game, room, round }: { game: GameClient; room: ClientR
         <div className="card">
           {!round.clueText ? (
             <>
+              <ClueTimer deadlineAt={round.clueDeadlineAt} label="Kelimeyi vermek için süren" />
               <div className="clue-display">
                 <div className="label">İPUCU</div>
                 <div className="muted">Kadranı sürükleyerek gizli hedefi yerleştir, sonra ipucunu yaz.</div>
@@ -1081,6 +1094,7 @@ function SoloPlayScreen({ game, room, round }: { game: GameClient; room: ClientR
           <div className="muted" style={{ marginTop: 6 }}>
             Kavram kartı: <strong>{round.conceptLeftLabel}</strong> ⟷ <strong>{round.conceptRightLabel}</strong>
           </div>
+          <ClueTimer deadlineAt={round.clueDeadlineAt} label="İpucu bekleniyor" />
         </div>
       ) : iLocked ? (
         <div className="card waiting-pulse">
@@ -1186,6 +1200,7 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
           <div className="muted" style={{ marginTop: 6 }}>
             Kavram kartı: <strong>{round.conceptLeftLabel}</strong> ⟷ <strong>{round.conceptRightLabel}</strong>
           </div>
+          <ClueTimer deadlineAt={round.clueDeadlineAt} label="İpucu bekleniyor" />
         </div>
       ) : (
         <div className="card">
@@ -1247,6 +1262,7 @@ function PlayScreen({ game, room, round }: { game: GameClient; room: ClientRoomS
 
       {(isMindReader && (!round.clueText || canGiveAnotherClue)) && (
         <div className="card">
+          {!round.clueText && <ClueTimer deadlineAt={round.clueDeadlineAt} label="Kelimeyi vermek için süren" />}
           <div className="field">
             <label>
               {canGiveAnotherClue

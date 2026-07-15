@@ -422,6 +422,7 @@ export class GameServer {
       agentVoterId,
       clueText: null,
       introDeadlineAt: Date.now() + INTRO_MS,
+      clueDeadlineAt: null,
       maxClues: 1,
       sabotageOffset: 0,
       needlePosition: 50,
@@ -491,6 +492,7 @@ export class GameServer {
     room.phaseTimer = setTimeout(() => {
       if (room.state.currentRound !== round || room.state.status !== 'round_intro') return;
       room.state.status = 'clue_phase';
+      round.clueDeadlineAt = Date.now() + CLUE_TIMEOUT_MS; // drives the clue-phase countdown
       this.broadcastState(room);
       // if the Mind Reader never delivers a clue, skip the round instead of stalling
       room.phaseTimer = setTimeout(() => {
@@ -535,6 +537,7 @@ export class GameServer {
       }
       // first clue starts the guessing phase and its timer
       round.clueText = clue;
+      round.clueDeadlineAt = null; // clue is in; the clue-phase countdown is over
       round.startedAt = Date.now();
       round.deadlineAt = round.startedAt + room.state.settings.roundTimeSeconds * 1000;
       room.state.status = 'guessing_phase';

@@ -101,6 +101,8 @@ export interface Round {
   clueText: string | null;
   /** epoch ms when the round_intro countdown ends and the clue phase begins */
   introDeadlineAt: number | null;
+  /** epoch ms when the clue phase times out (round is skipped if no clue by then) */
+  clueDeadlineAt: number | null;
   /** Double Clue joker raises this to 2 */
   maxClues: number;
   /** "Sabotaj" joker: signed offset (±10) the opposing team applies to the final locked needle */
