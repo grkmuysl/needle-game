@@ -595,22 +595,23 @@ async function main(): Promise<void> {
   mr3.socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: room3.roomCode, clueText: 'oyuncak araba' });
   assert((await noTargetErrP).code === 'target_required', 'manual mode: clue without a target is rejected');
 
-  mr3.socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: room3.roomCode, clueText: 'oyuncak araba', targetPosition: 40 });
+  // edge target (0) must be honored — the clue giver can place the target on the dial's edges
+  mr3.socket.emit(EVENTS.SUBMIT_CLUE, { roomCode: room3.roomCode, clueText: 'oyuncak araba', targetPosition: 0 });
   const manualState = await waitForStatus(h3.socket, 'guessing_phase');
-  assert(mr3.hiddenTarget === 40, `mind reader's chosen target (40) confirmed back (${mr3.hiddenTarget})`);
+  assert(mr3.hiddenTarget === 0, `mind reader's edge target (0) confirmed back, not clamped (${mr3.hiddenTarget})`);
 
   // needle rights: MR's teammate if there is one, otherwise anyone (solo-team fallback)
   const mr3TeamId = manualState.players.find((p) => p.id === mr3.playerId)?.teamId;
   const guesser3 =
     trio.find((c) => c !== mr3 && manualState.players.find((p) => p.id === c.playerId)?.teamId === mr3TeamId) ??
     trio.find((c) => c !== mr3)!;
-  guesser3.socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: room3.roomCode, newPosition: 44 });
+  guesser3.socket.emit(EVENTS.MOVE_NEEDLE, { roomCode: room3.roomCode, newPosition: 4 });
   await new Promise((r) => setTimeout(r, 100));
   const manualResultP = once<RoundResultPayload>(h3.socket, EVENTS.ROUND_RESULT, 30_000);
   guesser3.socket.emit(EVENTS.LOCK_NEEDLE, {});
   const manualResult = await manualResultP;
-  assert(manualResult.hiddenTarget === 40, 'scoring runs against the hand-placed target');
-  assert(manualResult.ringLabel === 'inner', `44 vs 40 lands in the inner ring (${manualResult.ringLabel})`);
+  assert(manualResult.hiddenTarget === 0, 'scoring runs against the hand-placed edge target');
+  assert(manualResult.ringLabel === 'inner', `4 vs 0 lands in the inner ring (${manualResult.ringLabel})`);
   trio.forEach((c) => c.socket.disconnect());
 
   console.log('\n— Agent: minimum players —');

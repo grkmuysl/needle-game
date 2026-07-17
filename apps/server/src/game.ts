@@ -531,10 +531,9 @@ export class GameServer {
         const t = Math.round(Number(payload?.targetPosition));
         if (!Number.isFinite(t))
           return this.error(socket, 'target_required', 'Hedef konumunu da kadranda seçmelisin.');
-        round.hiddenTarget = Math.min(
-          room.state.settings.targetRangeMax,
-          Math.max(room.state.settings.targetRangeMin, t),
-        );
+        // the clue giver may place the target anywhere on the dial, edges included (0–100);
+        // targetRangeMin/Max only constrains the auto (random) target in startRound
+        round.hiddenTarget = Math.min(100, Math.max(0, t));
         // let the Mind Reader's screen show the (possibly clamped) final target
         this.socketOf(room, round.mindReaderPlayerId)?.emit(EVENTS.YOUR_HIDDEN_TARGET, {
           hiddenTarget: round.hiddenTarget,
