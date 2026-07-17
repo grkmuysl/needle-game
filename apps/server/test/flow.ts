@@ -206,7 +206,8 @@ async function main(): Promise<void> {
   const pCreatedP = once<{ roomCode: string }>(ph, EVENTS.ROOM_CREATED);
   ph.emit(EVENTS.CREATE_ROOM, {
     hostDisplayName: 'PakHost',
-    settings: { ...DEFAULT_SETTINGS, categories: ['Pop Kültür'], agentRoleEnabled: false },
+    // roundCount: 2 is fewer than the 3 players here, so it must override the auto (one-per-player) default
+    settings: { ...DEFAULT_SETTINGS, categories: ['Pop Kültür'], agentRoleEnabled: false, roundCount: 2 },
     avatar: '🦄',
   });
   const pCreated = await pCreatedP;
@@ -223,6 +224,7 @@ async function main(): Promise<void> {
     !!pClue.currentRound && POP.includes(pClue.currentRound.conceptLeftLabel),
     `pack-restricted room draws only from its pack (${pClue.currentRound?.conceptLeftLabel})`,
   );
+  assert(pClue.totalRounds === 2, `custom round count honored (totalRounds=${pClue.totalRounds}, expected 2)`);
   [ph, pg1, pg2].forEach((sk) => sk.disconnect());
 
   console.log('\n— Solo (free-for-all) mode —');

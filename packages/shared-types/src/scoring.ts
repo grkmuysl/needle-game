@@ -42,6 +42,8 @@ export const GAME_LIMITS = {
   maxClueLength: 40,
   maxChatLength: 200,
   maxDisplayNameLength: 16,
+  /** upper bound on a host-chosen custom round count */
+  maxRoundCount: 20,
 } as const;
 
 export const DEFAULT_SETTINGS = {
@@ -53,6 +55,7 @@ export const DEFAULT_SETTINGS = {
   teamAssignment: 'random',
   targetMode: 'auto',
   gameMode: 'teams',
+  roundCount: 0, // auto: one round per player
   categories: [] as string[],
 } as const;
 

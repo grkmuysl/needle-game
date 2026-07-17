@@ -140,6 +140,20 @@ body {
 }
 .time-chips button.active { background: var(--ink); color: #fff; }
 
+.round-count { display: flex; align-items: center; gap: 8px; }
+.round-count > button {
+  border: none; border-radius: 999px; padding: 7px 12px; font-weight: 800; cursor: pointer;
+  background: #ece7fb; color: var(--ink-soft); font-size: 13px;
+}
+.round-count > button.active { background: var(--ink); color: #fff; }
+.stepper { display: flex; align-items: center; gap: 6px; }
+.stepper button {
+  width: 30px; height: 30px; border: none; border-radius: 50%; cursor: pointer;
+  background: #ece7fb; color: var(--ink); font-weight: 900; font-size: 18px; line-height: 1;
+}
+.stepper span { min-width: 26px; text-align: center; font-weight: 900; font-size: 17px; color: var(--ink); }
+.stepper span.muted { color: var(--ink-soft); }
+
 /* ---- question-pack picker (modal) ---- */
 .pack-open-btn {
   border: none; border-radius: 999px; padding: 8px 14px; font-weight: 800; cursor: pointer;

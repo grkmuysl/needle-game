@@ -822,6 +822,56 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
             <strong>{room.settings.roundTimeSeconds} sn</strong>
           )}
         </div>
+        <div className="toggle-row">
+          <div>
+            <div className="label">🔁 Tur Sayısı</div>
+            <div className="sub">
+              Otomatik: her oyuncu bir kez Akıl Okuyucu olur ({room.players.length} tur)
+            </div>
+          </div>
+          {me?.isHost ? (
+            <div className="round-count">
+              <button
+                className={room.settings.roundCount === 0 ? 'active' : ''}
+                onClick={() => game.actions.updateSettings({ roundCount: 0 })}
+              >
+                Otomatik
+              </button>
+              <div className="stepper">
+                <button
+                  aria-label="azalt"
+                  onClick={() =>
+                    game.actions.updateSettings({
+                      roundCount: Math.max(1, (room.settings.roundCount || room.players.length) - 1),
+                    })
+                  }
+                >
+                  −
+                </button>
+                <span className={room.settings.roundCount === 0 ? 'muted' : ''}>
+                  {room.settings.roundCount || room.players.length}
+                </span>
+                <button
+                  aria-label="arttır"
+                  onClick={() =>
+                    game.actions.updateSettings({
+                      roundCount: Math.min(
+                        GAME_LIMITS.maxRoundCount,
+                        (room.settings.roundCount || room.players.length) + 1,
+                      ),
+                    })
+                  }
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          ) : (
+            <strong>
+              {room.settings.roundCount === 0 ? `Otomatik (${room.players.length})` : `${room.settings.roundCount} tur`}
+            </strong>
+          )}
+        </div>
         {!solo && (
         <div className="toggle-row">
           <div>

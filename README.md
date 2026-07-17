@@ -187,7 +187,10 @@ veritabanından taze okunur — sunucu yeniden başlatılmadan soru ekleyip
   çıkarsa oda kapanır** ve diğer oyuncular başlangıç ekranına döner (yeniden oda
   kurabilmek için).
 - Ardışık isabetler (Bullseye/İç Halka) seri bonusu üretir; tam ıskalamak seriyi sıfırlar.
-- Herkes bir kez Akıl Okuyucu olunca oyun biter.
+- **Tur sayısı** (oda ayarı): varsayılan **Otomatik** — herkes bir kez Akıl
+  Okuyucu olur (oyuncu sayısı kadar tur). Host lobiden özel bir tur sayısı
+  (1–20) da seçebilir; oyuncu sayısından fazlaysa Akıl Okuyucu sırası baştan
+  döner, azsa herkes Akıl Okuyucu olmadan oyun biter.
 - Oyuncular katılırken 16 illüstre insan avatarından birini seçer (PNG'ler
   `scripts/generate-avatars.mjs` ile üretilip iki istemciye de gömülüdür; eski
   hesaplardaki emoji avatarlar metin olarak gösterilmeye devam eder). Host

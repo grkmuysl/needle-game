@@ -592,6 +592,43 @@ function LobbyScreen({ game, room }: { game: GameClient; room: ClientRoomState }
               ))}
             </View>
           </View>
+          <View style={s.toggleRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.toggleLabel}>🔁 Tur Sayısı</Text>
+              <Text style={s.toggleSub}>Otomatik: herkes bir kez Akıl Okuyucu ({room.players.length} tur)</Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TouchableOpacity
+                style={[s.timeChip, room.settings.roundCount === 0 && s.timeChipActive]}
+                onPress={() => game.actions.updateSettings({ roundCount: 0 })}
+              >
+                <Text style={[s.timeChipText, room.settings.roundCount === 0 && { color: '#fff' }]}>Oto</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={s.stepBtn}
+                onPress={() =>
+                  game.actions.updateSettings({
+                    roundCount: Math.max(1, (room.settings.roundCount || room.players.length) - 1),
+                  })
+                }
+              >
+                <Text style={s.stepBtnText}>−</Text>
+              </TouchableOpacity>
+              <Text style={[s.stepValue, room.settings.roundCount === 0 && { color: COLORS.inkSoft }]}>
+                {room.settings.roundCount || room.players.length}
+              </Text>
+              <TouchableOpacity
+                style={s.stepBtn}
+                onPress={() =>
+                  game.actions.updateSettings({
+                    roundCount: Math.min(GAME_LIMITS.maxRoundCount, (room.settings.roundCount || room.players.length) + 1),
+                  })
+                }
+              >
+                <Text style={s.stepBtnText}>+</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
           {!solo && (
           <View style={[s.toggleRow, { borderBottomWidth: 0 }]}>
             <Text style={s.toggleLabel}>👥 Takımlar</Text>
@@ -1415,6 +1452,17 @@ const s = StyleSheet.create({
     gap: 10,
   },
   toggleLabel: { fontWeight: '800', fontSize: 15, color: COLORS.ink },
+  toggleSub: { fontSize: 12, color: COLORS.inkSoft, marginTop: 2 },
+  stepBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#ece7fb',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepBtnText: { color: COLORS.ink, fontWeight: '900', fontSize: 20, lineHeight: 22 },
+  stepValue: { minWidth: 24, textAlign: 'center', fontWeight: '900', fontSize: 17, color: COLORS.ink },
   timeChip: {
     borderRadius: 999,
     paddingVertical: 6,

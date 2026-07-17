@@ -34,6 +34,8 @@ export interface RoomSettings {
   teamAssignment: TeamAssignmentMode; // default 'random'
   targetMode: TargetMode; // default 'auto'
   gameMode: GameMode; // default 'teams'
+  /** Total rounds the game runs; 0 = auto (one per player, everyone is Mind Reader once). */
+  roundCount: number;
   /** Question packs (categories) to draw from; empty = all packs. */
   categories: string[];
 }

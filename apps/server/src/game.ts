@@ -71,6 +71,13 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
+/** 0 = auto (one round per player); otherwise clamp to 1..maxRoundCount */
+function clampRoundCount(value: unknown, fallback: number): number {
+  const n = Number(value ?? fallback);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(GAME_LIMITS.maxRoundCount, Math.max(1, Math.round(n)));
+}
+
 /**
  * Security boundary (§6): strip hiddenTarget and agentPlayerId from everything
  * that goes over the wire. They only ever travel via the private
@@ -184,6 +191,7 @@ export class GameServer {
       teamAssignment: s?.teamAssignment === 'manual' || s?.teamAssignment === 'random' ? s.teamAssignment : base.teamAssignment,
       targetMode: s?.targetMode === 'manual' || s?.targetMode === 'auto' ? s.targetMode : base.targetMode,
       gameMode: s?.gameMode === 'solo' || s?.gameMode === 'teams' ? s.gameMode : base.gameMode,
+      roundCount: clampRoundCount(s?.roundCount, base.roundCount),
       categories: Array.isArray(s?.categories)
         ? Array.from(new Set(s.categories.filter((c): c is string => typeof c === 'string' && c.trim().length > 0))).slice(0, 50)
         : [...base.categories],
@@ -380,7 +388,9 @@ export class GameServer {
     }
 
     room.mindReaderOrder = shuffle(room.state.players.map((p) => p.id));
-    room.state.totalRounds = room.state.players.length;
+    // custom round count if the host set one; otherwise one round per player (everyone is MR once)
+    room.state.totalRounds =
+      room.state.settings.roundCount > 0 ? room.state.settings.roundCount : room.state.players.length;
     this.startRound(room, 1);
   }
 
